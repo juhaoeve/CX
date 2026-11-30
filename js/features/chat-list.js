@@ -199,7 +199,6 @@
             if (typeof saveData === 'function') {
                 try { await saveData(); } catch (e) { console.warn('[chatlist] 保存当前会话失败', e); }
             }
-            // 取消还在排队中的节流保存，否则旧会话的数据可能在切换后写进新会话
             try {
                 if (typeof saveTimeout !== 'undefined' && saveTimeout) {
                     clearTimeout(saveTimeout);
@@ -208,51 +207,18 @@
             } catch (e) { }
 
             SESSION_ID = id;
-            // 从这里到 loadData 跑完，内存里还是上一个会话的数据，
-            // 用锁挡住期间任何自动保存，否则会把旧角色写进新会话。
             window.__sessionLock = true;
             try { history.replaceState(null, '', '#' + id); } catch (e) { window.location.hash = id; }
             try { await localforage.setItem(PFX() + 'lastSessionId', id); } catch (e) { }
 
-            // 清空会话相关内存态，避免旧会话数据残留
-            try {
-                if (Array.isArray(messages)) messages.length = 0;
-                if (typeof getDefaultSettings === 'function') settings = getDefaultSettings();
-                if (Array.isArray(customReplies)) customReplies.length = 0;
-                window.customReplyGroups = [];
-                if (Array.isArray(anniversaries)) anniversaries.length = 0;
-                if (Array.isArray(stickerLibrary)) stickerLibrary.length = 0;
-                if (Array.isArray(myStickerLibrary)) myStickerLibrary.length = 0;
-                if (Array.isArray(customPokes)) customPokes.length = 0;
-                if (Array.isArray(customStatuses)) customStatuses.length = 0;
-                if (Array.isArray(customMottos)) customMottos.length = 0;
-                if (Array.isArray(customIntros)) customIntros.length = 0;
-                if (typeof customEmojis !== 'undefined' && Array.isArray(customEmojis)) customEmojis.length = 0;
-                if (typeof partnerPersonas !== 'undefined' && Array.isArray(partnerPersonas)) partnerPersonas.length = 0;
-            } catch (e) { console.warn('[chatlist] 清理内存态失败', e); }
-
-            if (typeof loadData !== 'function') throw new Error('loadData 不可用');
-            await loadData();
-
-            // 关键：把界面也换成新会话的样子，否则数据换了、屏幕上还是上一个角色的名字和聊天记录
-            try {
-                if (typeof updateUI === 'function') updateUI();
-                else if (typeof renderMessages === 'function') renderMessages();
-            } catch (e) { console.warn('[chatlist] 刷新界面失败', e); }
-            try {
-                if (typeof window.updateDynamicNames === 'function') window.updateDynamicNames();
-            } catch (e) { }
-
-            if (typeof window.__reloadGroupChatForSession === 'function') window.__reloadGroupChatForSession();
-            if (typeof window.reloadMomentsForSession === 'function') window.reloadMomentsForSession();
-            if (typeof window.HomeScreen === 'object' && typeof window.HomeScreen.refreshSession === 'function') {
-                await window.HomeScreen.refreshSession();
-            }
-            window.__sessionLock = false;
+            // 整页重新载入：每个人（每个会话）的聊天设置、壁纸、字号、气泡、
+            // 群聊、朋友圈等等都按自己的键重新初始化一次，绝不会串到别人身上。
+            try { sessionStorage.setItem(PFX() + 'enterChatAfterReload', '1'); } catch (e) { }
+            window.location.reload();
             return true;
         } catch (e) {
             window.__sessionLock = false;
-            console.error('[chatlist] 无刷新切换失败，退回整页重载', e);
+            console.error('[chatlist] 切换会话失败，退回整页重载', e);
             window.location.hash = id;
             window.location.reload();
             return false;
@@ -469,8 +435,7 @@
         document.getElementById('cl-menu-modal').classList.remove('cl-hidden');
     }
 
-    /* ---------------- 对外 ---------------- */
-    async function open() {
+    /* ---------------- 对外 ---------------- */    async function open() {
         build();
         ensureBackButton();
         if (typeof window.hideHome === 'function') window.hideHome();
@@ -484,6 +449,17 @@
 
     window.openChatList = open;
     window.ChatList = { open, hide, refresh };
+
+    // 切会话走整页重载：回来后直接落在聊天页，不用再点一次「聊天」
+    try {
+        const flag = PFX() + 'enterChatAfterReload';
+        if (sessionStorage.getItem(flag) === '1') {
+            sessionStorage.removeItem(flag);
+            [700, 1500, 2600].forEach(ms => setTimeout(() => {
+                try { if (typeof window.hideHome === 'function') window.hideHome(); } catch (e) { }
+            }, ms));
+        }
+    } catch (e) { }
 
     // 聊天页左上角的返回按钮：进站就挂上，不必等列表被打开过
     if (document.readyState === 'loading') {

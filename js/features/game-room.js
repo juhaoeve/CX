@@ -23,6 +23,7 @@
     const GAMES = {
         gomoku: { name: '五子棋', icon: 'fa-th', desc: '十五路棋盘，先连成五子的人赢' },
         ttt: { name: '井字棋', icon: 'fa-hashtag', desc: '三格连线，一局只要几步' },
+        fly: { name: '飞行棋', icon: 'fa-dice', desc: '绕场一圈，先飞完的人赢 · 可多人' },
         draw: { name: '一起画画', icon: 'fa-palette', desc: '一块画布，一人轮着添几笔' }
     };
 
@@ -58,6 +59,24 @@
             }
         } catch (e) { }
         return fallbackList[Math.floor(Math.random() * fallbackList.length)];
+    }
+
+    /* 只在字卡库里取一句话；库里没有就返回 null（绝不自己编） */
+    function strictCardLine(maxLen) {
+        const cap = maxLen || 40;
+        try {
+            if (typeof window.pickCardLine === 'function') {
+                const t = window.pickCardLine(cap, null);
+                if (t && String(t).trim()) return String(t).trim().slice(0, cap);
+            }
+        } catch (e) { }
+        try {
+            if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) {
+                const pool = customReplies.filter(x => typeof x === 'string' && x.trim());
+                if (pool.length) return pool[Math.floor(Math.random() * pool.length)].trim().slice(0, cap);
+            }
+        } catch (e) { }
+        return null;
     }
 
     function loadLastPartner() {
@@ -101,6 +120,24 @@
                 <div class="gm-view" id="gm-view-picker" style="display:none;">
                     <div class="gm-pick-head" id="gm-pick-head">和谁一起玩</div>
                     <div class="gm-pick-list" id="gm-pick-list"></div>
+                    <div class="gm-pick-foot" id="gm-pick-foot"></div>
+                </div>
+
+                <!-- 飞行棋 -->
+                <div class="gm-view gm-body" id="gm-view-fly" style="display:none;">
+                    <div class="gm-opp" id="fc-opp"></div>
+                    <div class="gm-status" id="fc-status">点「掷骰子」开始</div>
+                    <div class="fc-wrap">
+                        <div class="fc-board" id="fc-board"></div>
+                    </div>
+                    <div class="fc-dice-row">
+                        <div class="fc-dice" id="fc-dice">1</div>
+                        <button class="rs-go fc-roll" id="fc-roll">掷骰子</button>
+                    </div>
+                    <div class="gm-talks" id="fc-talks"></div>
+                    <div class="gm-actions">
+                        <button class="rs-go rs-go-ghost" id="fc-reset">重开一局</button>
+                    </div>
                 </div>
 
                 <!-- 五子棋 -->
@@ -108,6 +145,13 @@
                     <div class="gm-opp" id="gk-opp"></div>
                     <div class="gm-status" id="gk-status">你先手</div>
                     <div class="gk-board" id="gk-board"></div>
+                    <div class="gm-ask" id="gk-ask"></div>
+                    <div class="gm-actbar" id="gk-actbar">
+                        <button class="gm-act" data-act="undo"><i class="fas fa-rotate-left"></i><span>悔棋</span></button>
+                        <button class="gm-act" data-act="cute"><i class="fas fa-face-grin-hearts"></i><span>卖萌</span></button>
+                        <button class="gm-act" data-act="flip"><i class="fas fa-table-cells-large"></i><span>掀桌</span></button>
+                    </div>
+                    <div class="gm-talks" id="gk-talks"></div>
                     <div class="gm-actions">
                         <button class="rs-go rs-go-ghost" id="gk-reset">重开一局</button>
                     </div>
@@ -118,6 +162,13 @@
                     <div class="gm-opp" id="tt-opp"></div>
                     <div class="gm-status" id="gm-ttt-status">该你落子了</div>
                     <div class="gm-ttt" id="gm-ttt-board"></div>
+                    <div class="gm-ask" id="tt-ask"></div>
+                    <div class="gm-actbar" id="tt-actbar">
+                        <button class="gm-act" data-act="undo"><i class="fas fa-rotate-left"></i><span>悔棋</span></button>
+                        <button class="gm-act" data-act="cute"><i class="fas fa-face-grin-hearts"></i><span>卖萌</span></button>
+                        <button class="gm-act" data-act="flip"><i class="fas fa-table-cells-large"></i><span>掀桌</span></button>
+                    </div>
+                    <div class="gm-talks" id="tt-talks"></div>
                     <div class="gm-actions">
                         <button class="rs-go rs-go-ghost" id="gm-ttt-reset">重开一局</button>
                     </div>
@@ -137,6 +188,12 @@
                     </div>
                     <div class="gm-talks" id="gm-talks"></div>
                 </div>
+
+                <!-- 游戏里也能聊天 -->
+                <div class="gm-chat" id="gm-chat" style="display:none;">
+                    <input class="gm-chat-input" id="gm-chat-input" type="text" maxlength="60" placeholder="跟他们说点什么…">
+                    <button class="gm-chat-send" id="gm-chat-send"><i class="fas fa-paper-plane"></i></button>
+                </div>
             </div>`;
         document.body.appendChild(sheet);
 
@@ -144,7 +201,10 @@
         bindBase();
         initGomoku();
         initTtt();
+        flyInit();
         initDraw();
+        bindActs();
+        bindChat();
         built = true;
         return sheet;
     }
@@ -185,6 +245,23 @@
         });
 
         document.getElementById('gm-pick-list').addEventListener('click', (e) => {
+            const flyItem = e.target.closest('[data-flypick]');
+            if (flyItem) {
+                const idx = Number(flyItem.dataset.flypick);
+                if (flyPick.has(idx)) {
+                    flyPick.delete(idx);
+                    flyItem.classList.remove('picked');
+                } else {
+                    if (flyPick.size >= 3) {
+                        showNotification('最多再拉三个人，凑一桌刚刚好', 'info', 2000);
+                        return;
+                    }
+                    flyPick.add(idx);
+                    flyItem.classList.add('picked');
+                }
+                renderFlyPickFoot();
+                return;
+            }
             const item = e.target.closest('[data-pick]');
             if (!item) return;
             const p = JSON.parse(item.dataset.pick);
@@ -192,7 +269,7 @@
         });
     }
 
-    const VIEWS = ['lobby', 'picker', 'gomoku', 'ttt', 'draw'];
+    const VIEWS = ['lobby', 'picker', 'gomoku', 'ttt', 'fly', 'draw'];
 
     function showView(name) {
         view = name;
@@ -208,23 +285,64 @@
         else if (name === 'picker') title.textContent = '选 人';
         else title.textContent = (GAMES[name] || {}).name || '游 戏';
 
+        const chat = document.getElementById('gm-chat');
+        if (chat) chat.style.display = TALKS_OF[name] ? 'flex' : 'none';
+
         if (name === 'draw') setTimeout(sizeCanvas, 60);
     }
 
     /* ---------------- 选人 ---------------- */
+    let flyPick = new Set();
+    let pickPeople = [];
+
+    function renderFlyPickFoot() {
+        const foot = document.getElementById('gm-pick-foot');
+        if (!foot) return;
+        const n = flyPick.size;
+        foot.innerHTML = `<button class="rs-go" id="gm-fly-start" ${n ? '' : 'disabled'}>
+            ${n ? `开始飞行棋 · ${n + 1} 人（含你）` : '至少选一个人一起飞'}</button>`;
+        const btn = document.getElementById('gm-fly-start');
+        if (btn) {
+            btn.addEventListener('click', () => {
+                const people = Array.from(flyPick).map(i => pickPeople[i]).filter(Boolean);
+                if (!people.length) return;
+                startGame('fly', people[0], people);
+            });
+        }
+    }
+
     async function chooseGame(game) {
         pendingGame = game;
         const head = document.getElementById('gm-pick-head');
         if (head) head.textContent = '和谁一起玩 · ' + (GAMES[game] ? GAMES[game].name : '');
         showView('picker');
         const list = document.getElementById('gm-pick-list');
+        const foot = document.getElementById('gm-pick-foot');
+        if (foot) foot.innerHTML = '';
         list.innerHTML = '<div class="rs-empty">正在看看有谁在……</div>';
 
         const people = await collectPartners();
+        pickPeople = people;
         if (!people.length) {
             list.innerHTML = '<div class="rs-empty">还没有梦角，先去聊天列表建一个吧</div>';
             return;
         }
+
+        if (game === 'fly') {
+            flyPick = new Set();
+            if (head) head.textContent = '飞行棋 · 选 1~3 个人一起飞';
+            list.innerHTML = people.map((p, i) => {
+                const av = p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `<i class="fas fa-user"></i>`;
+                return `<button class="gm-pick-item gm-fly-pick" data-flypick="${i}">
+                    <span class="gm-pick-av">${av}</span>
+                    <span class="gm-pick-name">${esc(p.name)}${p.mine ? '<em class="gm-pick-badge">当前</em>' : ''}</span>
+                    <i class="fas fa-check gm-pick-check"></i>
+                </button>`;
+            }).join('');
+            renderFlyPickFoot();
+            return;
+        }
+
         list.innerHTML = people.map(p => {
             const av = p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `<i class="fas fa-user"></i>`;
             return `<button class="gm-pick-item" data-pick='${esc(JSON.stringify({ id: p.id, name: p.name, avatar: p.avatar || '' }))}'>
@@ -268,12 +386,16 @@
         return out;
     }
 
-    function startGame(game, p) {
+    function startGame(game, p, people) {
         partner = { id: p.id, name: p.name, avatar: p.avatar };
         saveLastPartner(partner);
         renderOpponent();
         if (game === 'gomoku') { resetGomoku(); showView('gomoku'); }
         else if (game === 'ttt') { resetTtt(); showView('ttt'); }
+        else if (game === 'fly') {
+            showView('fly');
+            fcStart((people && people.length) ? people : [p]);
+        }
         else if (game === 'draw') { showView('draw'); startArt(); }
     }
 
@@ -300,6 +422,8 @@
     let gkOver = false;
     let gkBusy = false;
     let gkWin = [];
+    let gkHist = [];      // 落子顺序 [{ i, who }]
+    let gkSkip = false;   // TA 让我一步
 
     function initGomoku() {
         const board = document.getElementById('gk-board');
@@ -333,6 +457,9 @@
         gkOver = false;
         gkBusy = false;
         gkWin = [];
+        gkHist = [];
+        gkSkip = false;
+        clearAsk('gk');
         gkRender();
         const st = document.getElementById('gk-status');
         if (st) st.innerHTML = '你先手，落子吧';
@@ -358,6 +485,7 @@
         if (gkOver || gkBusy) return;
         if (gkState[i]) return;
         gkState[i] = 1;
+        gkHist.push({ i: i, who: 1 });
         gkRender();
 
         let line = gkCheck(i, 1);
@@ -375,27 +503,42 @@
             return;
         }
 
+        maybeCardLine('gk', 0.18);
+
+        if (gkSkip) {
+            gkSkip = false;
+            const st0 = document.getElementById('gk-status');
+            if (st0) st0.innerHTML = `<b>${esc(taName())}</b>让了你一步，接着落子吧`;
+            return;
+        }
+
         gkBusy = true;
         document.getElementById('gk-status').textContent = taName() + '在算……';
-        setTimeout(() => {
-            const move = gkAiMove();
-            if (move >= 0) {
-                gkState[move] = 2;
-                gkRender();
-                line = gkCheck(move, 2);
-                if (line) {
-                    gkWin = line;
-                    gkOver = true;
-                    gkRender();
-                    document.getElementById('gk-status').innerHTML =
-                        `<b>${esc(taName())}连成五子。</b>${esc(pickLibLine(['这局我赢了，别不服。', '你刚才那步走神了。', '再来，我可不会让你。'], 0.4))}`;
-                    gkBusy = false;
-                    return;
-                }
-            }
+        setTimeout(gkTaMove, 460);
+    }
+
+    function gkTaMove() {
+        if (!gkState || gkOver) { gkBusy = false; return; }
+        const move = gkAiMove();
+        if (move < 0) { gkBusy = false; return; }
+        gkState[move] = 2;
+        gkHist.push({ i: move, who: 2 });
+        gkRender();
+        const line = gkCheck(move, 2);
+        if (line) {
+            gkWin = line;
+            gkOver = true;
+            gkRender();
+            document.getElementById('gk-status').innerHTML =
+                `<b>${esc(taName())}连成五子。</b>${esc(pickLibLine(['这局我赢了，别不服。', '你刚才那步走神了。', '再来，我可不会让你。'], 0.4))}`;
             gkBusy = false;
-            document.getElementById('gk-status').textContent = '该你落子了';
-        }, 460);
+            return;
+        }
+        gkBusy = false;
+        const st = document.getElementById('gk-status');
+        if (st) st.textContent = '该你落子了';
+        maybeCardLine('gk', 0.32);
+        maybePartnerAct('gk');
     }
 
     function gkLineScore(r, c, dr, dc, who) {
@@ -481,6 +624,8 @@
     let tttBoard = ['', '', '', '', '', '', '', '', ''];
     let tttOver = false;
     let tttBusy = false;
+    let tttHist = [];
+    let tttSkip = false;
 
     function initTtt() {
         const board = document.getElementById('gm-ttt-board');
@@ -517,19 +662,37 @@
         if (tttOver || tttBusy) return;
         if (tttBoard[i]) return;
         tttBoard[i] = 'me';
+        tttHist.push({ i: i, who: 'me' });
         renderTtt();
         settleTtt();
         if (tttOver) return;
 
+        if (tttSkip) {
+            tttSkip = false;
+            const st0 = document.getElementById('gm-ttt-status');
+            if (st0) st0.innerHTML = `<b>${esc(taName())}</b>让了你一步，再下一步吧`;
+            return;
+        }
+
         tttBusy = true;
         document.getElementById('gm-ttt-status').textContent = taName() + '在想…';
-        setTimeout(() => {
-            const move = tttAiMove();
-            if (move >= 0) tttBoard[move] = 'ta';
-            renderTtt();
-            tttBusy = false;
-            settleTtt();
-        }, 420);
+        setTimeout(tttTaMove, 420);
+    }
+
+    function tttTaMove() {
+        if (tttOver) { tttBusy = false; return; }
+        const move = tttAiMove();
+        if (move >= 0) {
+            tttBoard[move] = 'ta';
+            tttHist.push({ i: move, who: 'ta' });
+        }
+        renderTtt();
+        tttBusy = false;
+        settleTtt();
+        if (!tttOver) {
+            maybeCardLine('tt', 0.32);
+            maybePartnerAct('tt');
+        }
     }
 
     function settleTtt() {
@@ -580,6 +743,9 @@
         tttBoard = ['', '', '', '', '', '', '', '', ''];
         tttOver = false;
         tttBusy = false;
+        tttHist = [];
+        tttSkip = false;
+        clearAsk('tt');
         renderTtt();
         const st = document.getElementById('gm-ttt-status');
         if (st) st.textContent = '该你落子了';
@@ -820,6 +986,14 @@
         if (done) done.disabled = artBusy;
     }
 
+    function scrollTalksIntoView(box) {
+        try {
+            box.scrollTop = box.scrollHeight;
+            const panel = box.closest('.gm-view');
+            if (panel) panel.scrollTop = panel.scrollHeight;
+        } catch (e) { }
+    }
+
     function pushBubble(text) {
         const talks = document.getElementById('gm-talks');
         if (!talks || !text) return;
@@ -827,7 +1001,7 @@
         div.className = 'gm-bubble gm-bubble-ta';
         div.textContent = text;
         talks.appendChild(div);
-        talks.scrollTop = talks.scrollHeight;
+        scrollTalksIntoView(talks);
     }
 
     function startArt() {
@@ -839,7 +1013,10 @@
         sizeCanvas();
         updateArtStatus();
         const talks = document.getElementById('gm-talks');
-        if (talks) talks.innerHTML = `<div class="gm-bubble gm-bubble-ta">一起画吧，我先看着你。</div>`;
+        if (talks) {
+            const hello = strictCardLine(40);
+            talks.innerHTML = `<div class="gm-bubble gm-bubble-ta">${esc(hello || '一起画吧，我先看着你。')}</div>`;
+        }
     }
 
     function endMyTurn() {
@@ -875,7 +1052,10 @@
         });
         if (!seq.length) { finishPartner(''); return; }
 
-        if (Math.random() < 0.5) pushBubble(pickLibLine(['我加几笔。', '轮到我了。', '看着，我画给你。'], 0.35));
+        if (Math.random() < 0.5) {
+            const line = strictCardLine(40);
+            if (line) pushBubble(line);
+        }
 
         ctx.strokeStyle = taInk();
         ctx.lineWidth = Math.max(1.4, 2.2 * pxScale());
@@ -907,10 +1087,534 @@
         artTurn = 'me';
         artRound++;
         updateArtStatus();
-        if (shapeName) {
-            pushBubble(pickLibLine([`我画了个${shapeName}。`, `看，${shapeName}。`, `${shapeName}，像不像？`], 0.45));
+        // 一起画画时 TA 说的话，一律来自字卡库
+        const line = strictCardLine(40);
+        if (line && Math.random() < 0.75) pushBubble(line);
+    }
+
+    /* ============================================================
+       牌桌动作：悔棋 / 卖萌 / 掀桌（双方都能用，对方可以答应或不答应）
+       ============================================================ */
+    const ACTIONS = {
+        undo: {
+            label: '悔棋', accept: 0.55,
+            askMe: ['悔一步行不行？', '这步我走错了，能悔吗？', '让我悔一步，就一步。'],
+            askTa: ['我刚那步下错了，能悔吗？', '悔一步，好不好？', '我想把刚才那步收回来。'],
+            ok: ['行吧，就这一次。', '悔吧，下不为例。', '嗯，让你悔。', '好，重来那步。'],
+            no: ['落子无悔，认了吧。', '不行，想好了再落。', '不许悔，接着下。']
+        },
+        cute: {
+            label: '卖萌', accept: 0.8,
+            askMe: ['让我一步嘛～', '看在我这么乖的份上，让让我？', '我卖个萌，你让我一次？'],
+            askTa: ['你让我一步嘛，就一步～', '我这么可爱，让让我？', '拜托拜托，让我一手。'],
+            ok: ['好，让着你。', '拿你没办法。', '就这一次啊。', '行行行，都听你的。'],
+            no: ['卖萌也没用。', '不吃这套。', '好好下棋。']
+        },
+        flip: {
+            label: '掀桌', accept: 0.5,
+            askMe: ['不玩了，掀桌！', '这局不算，掀了。', '桌子我掀了。'],
+            askTa: ['我不玩了，掀桌！', '这局重来，掀了。', '棋盘我不想要了。'],
+            ok: ['掀吧掀吧，重来。', '行，重开一局。', '随你，反正也没下完。'],
+            no: ['坐下，接着下。', '掀什么桌，重来也没用。', '不许掀，下完这局。']
+        }
+    };
+
+    const partnerAsk = { gk: null, tt: null };
+
+    function talkId(prefix) { return prefix === 'gk' ? 'gk-talks' : 'tt-talks'; }
+
+    function pushTalk(prefix, text, who) {
+        const box = document.getElementById(talkId(prefix));
+        if (!box || !text) return;
+        const d = document.createElement('div');
+        d.className = 'gm-bubble ' + (who === 'me' ? 'gm-bubble-me' : 'gm-bubble-ta');
+        d.textContent = text;
+        box.appendChild(d);
+        scrollTalksIntoView(box);
+        while (box.children.length > 8) box.removeChild(box.firstChild);
+    }
+
+    function one(list) { return list[Math.floor(Math.random() * list.length)]; }
+
+    // 梦角偶尔说一句字卡里的话
+    function maybeCardLine(prefix, chance) {
+        if (Math.random() >= (chance == null ? 0.3 : chance)) return;
+        const text = pickLibLine(['该你了。', '想清楚再下。', '这步有意思。', '我盯着你呢。'], 0.85);
+        pushTalk(prefix, text, 'ta');
+    }
+
+    function statusOf(prefix, html) {
+        const id = prefix === 'gk' ? 'gk-status' : 'gm-ttt-status';
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+    }
+
+    function clearAsk(prefix) {
+        const el = document.getElementById(prefix === 'gk' ? 'gk-ask' : 'tt-ask');
+        if (el) el.innerHTML = '';
+        if (partnerAsk[prefix]) partnerAsk[prefix] = null;
+    }
+
+    function gameApi(prefix) {
+        if (prefix === 'gk') {
+            return {
+                over: () => gkOver,
+                busy: () => gkBusy,
+                drop: (n) => {
+                    let k = 0;
+                    while (k < n && gkHist.length) {
+                        const m = gkHist.pop();
+                        gkState[m.i] = 0;
+                        k++;
+                    }
+                    gkWin = [];
+                    gkRender();
+                    return k;
+                },
+                reset: () => resetGomoku(),
+                taMove: () => { if (!gkOver) { gkBusy = true; setTimeout(gkTaMove, 420); } },
+                skip: () => { gkSkip = true; }
+            };
+        }
+        return {
+            over: () => tttOver,
+            busy: () => tttBusy,
+            drop: (n) => {
+                let k = 0;
+                while (k < n && tttHist.length) {
+                    const m = tttHist.pop();
+                    tttBoard[m.i] = '';
+                    k++;
+                }
+                renderTtt();
+                return k;
+            },
+            reset: () => resetTtt(),
+            taMove: () => { if (!tttOver) { tttBusy = true; setTimeout(tttTaMove, 400); } },
+            skip: () => { tttSkip = true; }
+        };
+    }
+
+    function applyFlip(prefix) {
+        const api = gameApi(prefix);
+        api.reset();
+        statusOf(prefix, '桌子被掀了，棋子撒了一地，重开一局吧');
+        pushTalk(prefix, '……好，重来。', 'ta');
+    }
+
+    // 我提出的请求：TA 决定答不答应
+    function userAct(prefix, kind) {
+        const cfg = ACTIONS[kind];
+        if (!cfg) return;
+        const api = gameApi(prefix);
+        if (api.busy()) return;
+        if (api.over()) {
+            showNotification('这局已经结束了，重开一局再折腾吧', 'info', 1800);
+            return;
+        }
+        pushTalk(prefix, one(cfg.askMe), 'me');
+        statusOf(prefix, `你提出了「${cfg.label}」，等 ${esc(taName())} 回答…`);
+        setTimeout(() => {
+            const ok = Math.random() < cfg.accept;
+            if (!ok) {
+                statusOf(prefix, `<b>${esc(taName())}没答应：${esc(one(cfg.no))}</b>`);
+                pushTalk(prefix, one(cfg.no), 'ta');
+                return;
+            }
+            pushTalk(prefix, one(cfg.ok), 'ta');
+            if (kind === 'undo') {
+                const n = api.drop(2);
+                statusOf(prefix, n ? `TA 让你悔了一步，重新下吧` : '还没落子呢，没什么可悔的');
+            } else if (kind === 'cute') {
+                api.skip();
+                statusOf(prefix, `TA 心软了，让了你一步`);
+            } else {
+                applyFlip(prefix);
+            }
+        }, 900 + Math.random() * 800);
+    }
+
+    function askHTML(kind) {
+        const cfg = ACTIONS[kind];
+        return `
+            <div class="gm-ask-card">
+                <div class="gm-ask-text"><b>${esc(taName())}</b> 想${cfg.label}：${esc(one(cfg.askTa))}</div>
+                <div class="gm-ask-btns">
+                    <button class="gm-ask-btn yes" data-ans="yes">答应</button>
+                    <button class="gm-ask-btn no" data-ans="no">不答应</button>
+                </div>
+            </div>`;
+    }
+
+    // TA 主动提出请求：我来决定
+    function maybePartnerAct(prefix) {
+        if (Math.random() > 0.16) return;
+        const api = gameApi(prefix);
+        if (api.over() || api.busy() || partnerAsk[prefix]) return;
+        const kinds = ['undo', 'cute', 'flip'];
+        const kind = kinds[Math.floor(Math.random() * kinds.length)];
+        partnerAsk[prefix] = kind;
+        const box = document.getElementById(prefix === 'gk' ? 'gk-ask' : 'tt-ask');
+        if (box) box.innerHTML = askHTML(kind);
+        statusOf(prefix, `${esc(taName())}想${ACTIONS[kind].label}，等你回答`);
+        pushTalk(prefix, one(ACTIONS[kind].askTa), 'ta');
+    }
+
+    function answerPartner(prefix, yes) {
+        const kind = partnerAsk[prefix];
+        if (!kind) return;
+        const cfg = ACTIONS[kind];
+        const api = gameApi(prefix);
+        partnerAsk[prefix] = null;
+        const box = document.getElementById(prefix === 'gk' ? 'gk-ask' : 'tt-ask');
+        if (box) box.innerHTML = '';
+
+        if (!yes) {
+            pushTalk(prefix, '那就继续吧。', 'ta');
+            statusOf(prefix, `你没答应，${esc(taName())}只好接着下`);
+            return;
+        }
+
+        pushTalk(prefix, '那我来了。', 'ta');
+        if (kind === 'undo') {
+            api.drop(1);
+            statusOf(prefix, `${esc(taName())}悔了一步，重新想`);
+            api.taMove();
+        } else if (kind === 'cute') {
+            statusOf(prefix, `你答应了，${esc(taName())}多走一步`);
+            api.taMove();
         } else {
-            pushBubble(pickLibLine(['轮到你了。'], 0.3));
+            applyFlip(prefix);
+        }
+    }
+
+    function bindActs() {
+        ['gk', 'tt'].forEach(prefix => {
+            const bar = document.getElementById(prefix + '-actbar');
+            if (bar) {
+                bar.addEventListener('click', (e) => {
+                    const b = e.target.closest('[data-act]');
+                    if (!b) return;
+                    userAct(prefix, b.dataset.act);
+                });
+            }
+            const ask = document.getElementById(prefix === 'gk' ? 'gk-ask' : 'tt-ask');
+            if (ask) {
+                ask.addEventListener('click', (e) => {
+                    const b = e.target.closest('[data-ans]');
+                    if (!b) return;
+                    answerPartner(prefix, b.dataset.ans === 'yes');
+                });
+            }
+        });
+    }
+
+    /* ============================================================
+       飞行棋：绕场一圈（24 格），可双人也可多人
+       ============================================================ */
+    const FC_N = 24;
+    const FC_COLORS = ['#e0674f', '#4f8ee0', '#5fbf7f', '#b07ee0'];
+    let fcPlayers = [];
+    let fcTurn = 0;
+    let fcBusy = false;
+    let fcOver = false;
+    let fcLastPeople = [];
+
+    function fcRC(i) {
+        if (i <= 6) return [0, i];
+        if (i <= 12) return [i - 6, 6];
+        if (i <= 18) return [6, 18 - i];
+        return [24 - i, 0];
+    }
+
+    function fcRcIndex(r, c) {
+        if (r === 0) return c;
+        if (c === 6) return 6 + r;
+        if (r === 6) return 12 + (6 - c);
+        return 18 + (6 - r);
+    }
+
+    function fcBuildBoard() {
+        const board = document.getElementById('fc-board');
+        if (!board) return;
+        let cells = '';
+        for (let r = 0; r < 7; r++) {
+            for (let c = 0; c < 7; c++) {
+                if (r !== 0 && r !== 6 && c !== 0 && c !== 6) continue;
+                const idx = fcRcIndex(r, c);
+                cells += `<div class="fc-cell" data-i="${idx}" style="grid-row:${r + 1};grid-column:${c + 1}"></div>`;
+            }
+        }
+        board.innerHTML = cells +
+            `<div class="fc-center" style="grid-row:2/7;grid-column:2/7">
+                <div class="fc-center-title"><i class="fas fa-plane"></i> 飞行棋</div>
+                <div class="fc-center-tip" id="fc-center-tip"></div>
+            </div>`;
+    }
+
+    function fcRender() {
+        const board = document.getElementById('fc-board');
+        if (!board) return;
+        board.querySelectorAll('.fc-cell').forEach(el => {
+            el.innerHTML = '';
+            el.classList.remove('fc-start');
+        });
+        fcPlayers.forEach((p, pi) => {
+            const cell = board.querySelector(`.fc-cell[data-i="${p.pos}"]`);
+            if (cell) {
+                const dot = document.createElement('span');
+                dot.className = 'fc-piece';
+                dot.style.background = p.color;
+                dot.innerHTML = `<i>${pi + 1}</i>`;
+                cell.appendChild(dot);
+            }
+        });
+        fcPlayers.forEach(p => {
+            const c = board.querySelector(`.fc-cell[data-i="${p.start}"]`);
+            if (c) c.classList.add('fc-start');
+        });
+        const tip = document.getElementById('fc-center-tip');
+        if (tip) {
+            tip.innerHTML = fcPlayers.map(p =>
+                `<span class="fc-mini"><i style="background:${p.color}"></i>${esc(p.name)} ${Math.min(p.steps, FC_N)}/${FC_N}</span>`
+            ).join('');
+        }
+        const opp = document.getElementById('fc-opp');
+        if (opp) {
+            opp.innerHTML = `<span class="gm-opp-name">${esc(fcPlayers.map(p => p.name).join(' · '))}</span>
+                <span class="gm-opp-tip">${fcPlayers.length} 人局</span>`;
+        }
+    }
+
+    function fcSay(text, who, name) {
+        if (!text) return;
+        const box = document.getElementById('fc-talks');
+        if (!box) return;
+        const d = document.createElement('div');
+        d.className = 'gm-bubble ' + (who === 'me' ? 'gm-bubble-me' : 'gm-bubble-ta');
+        if (name && who !== 'me') {
+            d.innerHTML = `<b class="gm-bubble-name">${esc(name)}</b>${esc(text)}`;
+        } else {
+            d.textContent = text;
+        }
+        box.appendChild(d);
+        scrollTalksIntoView(box);
+        while (box.children.length > 8) box.removeChild(box.firstChild);
+    }
+
+    function fcDice(n) {
+        const el = document.getElementById('fc-dice');
+        if (el) {
+            el.textContent = n;
+            el.classList.remove('fc-dice-hit');
+            void el.offsetWidth;
+            el.classList.add('fc-dice-hit');
+        }
+    }
+
+    function fcRollAnim(cb) {
+        const el = document.getElementById('fc-dice');
+        let ticks = 0;
+        const timer = setInterval(() => {
+            fcDice(1 + Math.floor(Math.random() * 6));
+            ticks++;
+            if (ticks >= 7) {
+                clearInterval(timer);
+                const n = 1 + Math.floor(Math.random() * 6);
+                fcDice(n);
+                cb(n);
+            }
+        }, 70);
+    }
+
+    function fcStatus(html) {
+        const el = document.getElementById('fc-status');
+        if (el) el.innerHTML = html;
+    }
+
+    function fcSetRoll(on) {
+        const btn = document.getElementById('fc-roll');
+        if (!btn) return;
+        btn.disabled = !on;
+        btn.classList.toggle('fc-wait', !on);
+    }
+
+    function fcStart(people) {
+        fcLastPeople = people || [];
+        fcPlayers = [{ key: 'me', name: '我', color: FC_COLORS[0] }]
+            .concat(fcLastPeople.map((p, i) => ({ key: p.id, name: p.name, color: FC_COLORS[(i + 1) % 4] })));
+        const n = fcPlayers.length;
+        fcPlayers.forEach((p, i) => {
+            p.start = Math.round(i * FC_N / n) % FC_N;
+            p.steps = 0;
+            p.pos = p.start;
+        });
+        fcTurn = 0;
+        fcBusy = false;
+        fcOver = false;
+        const talks = document.getElementById('fc-talks');
+        if (talks) talks.innerHTML = '';
+        fcBuildBoard();
+        fcRender();
+        fcDice(1);
+        fcStatus('轮到你先掷骰子');
+        fcSetRoll(true);
+        const hello = strictCardLine(40);
+        if (hello) fcSay(hello, 'ta', fcPlayers[1] ? fcPlayers[1].name : '');
+    }
+
+    function fcEndTurn() {
+        if (fcOver) return;
+        fcTurn = (fcTurn + 1) % fcPlayers.length;
+        const p = fcPlayers[fcTurn];
+        if (!p) return;
+        if (p.key === 'me') {
+            fcBusy = false;
+            fcStatus('轮到你了，掷骰子吧');
+            fcSetRoll(true);
+        } else {
+            fcBusy = true;
+            fcSetRoll(false);
+            fcStatus(`<b>${esc(p.name)}</b> 正在掷骰子…`);
+            setTimeout(() => fcTaTurn(p), 700 + Math.random() * 700);
+        }
+    }
+
+    function fcTaTurn(p) {
+        if (fcOver) return;
+        fcRollAnim((n) => {
+            fcSay(`${p.name} 掷出 ${n}`, 'ta');
+            if (Math.random() < 0.3) {
+                const line = strictCardLine(40);
+                if (line) setTimeout(() => fcSay(line, 'ta', p.name), 380);
+            }
+            fcMove(p, n, () => fcEndTurn());
+        });
+    }
+
+    function fcMove(p, n, done) {
+        fcBusy = true;
+        fcSetRoll(false);
+        let left = n;
+        const step = () => {
+            if (fcOver) return;
+            if (left <= 0) {
+                // 撞子：落点上还有别人就把他撞回去三格
+                const victims = fcPlayers.filter(o => o !== p && o.pos === p.pos);
+                if (victims.length) {
+                    victims.forEach(v => {
+                        v.steps = Math.max(0, v.steps - 3);
+                        v.pos = (v.start + v.steps) % FC_N;
+                        fcSay(`${v.name} 被撞回 ${Math.min(3, v.steps + 3)} 格`, 'ta');
+                    });
+                    fcRender();
+                }
+                if (p.steps >= FC_N) {
+                    fcOver = true;
+                    fcBusy = false;
+                    fcSetRoll(false);
+                    fcStatus(`<b>${esc(p.key === 'me' ? '你' : p.name)}先绕完了！</b>`);
+                    fcSay(p.key === 'me' ? '你赢了' : `${p.name}：我先到终点了。`, 'ta');
+                    return;
+                }
+                done();
+                return;
+            }
+            p.steps++;
+            p.pos = (p.start + p.steps) % FC_N;
+            left--;
+            fcRender();
+            setTimeout(step, 150);
+        };
+        step();
+    }
+
+    function flyInit() {
+        fcBuildBoard();
+        const roll = document.getElementById('fc-roll');
+        if (roll && !roll.__bound) {
+            roll.__bound = true;
+            roll.addEventListener('click', () => {
+                if (fcOver) { showNotification('这局结束了，重开一局吧', 'info', 1800); return; }
+                if (fcBusy) return;
+                const p = fcPlayers[fcTurn];
+                if (!p || p.key !== 'me') return;
+                fcBusy = true;
+                fcSetRoll(false);
+                fcRollAnim((n) => {
+                    fcSay(`你掷出 ${n}`, 'me');
+                    fcMove(p, n, () => fcEndTurn());
+                });
+            });
+        }
+        const reset = document.getElementById('fc-reset');
+        if (reset && !reset.__bound) {
+            reset.__bound = true;
+            reset.addEventListener('click', () => {
+                if (!fcLastPeople.length) { showView('picker'); return; }
+                fcStart(fcLastPeople);
+            });
+        }
+    }
+
+    /* ============================================================
+       游戏内聊天
+       ============================================================ */
+    const TALKS_OF = { gomoku: 'gk-talks', ttt: 'tt-talks', draw: 'gm-talks', fly: 'fc-talks' };
+
+    function chatSay(text, who, name) {
+        const id = TALKS_OF[view];
+        if (!id || !text) return;
+        const box = document.getElementById(id);
+        if (!box) return;
+        const d = document.createElement('div');
+        d.className = 'gm-bubble ' + (who === 'me' ? 'gm-bubble-me' : 'gm-bubble-ta');
+        if (name && who !== 'me') d.innerHTML = `<b class="gm-bubble-name">${esc(name)}</b>${esc(text)}`;
+        else d.textContent = text;
+        box.appendChild(d);
+        scrollTalksIntoView(box);
+        while (box.children.length > 8) box.removeChild(box.firstChild);
+    }
+
+    function taChatReply() {
+        // 一起画画要求台词只能来自字卡库；其它玩法库里空着就随口应一句
+        const cardOnly = strictCardLine(44);
+        const line = cardOnly || (view === 'draw' ? null : one([
+            '嗯，我在。', '你说。', '先下完这局再说。', '我听见了。', '别急，慢慢来。',
+            '看着呢。', '这话等会儿再说。', '你倒是专心一点。'
+        ]));
+        if (!line) return;
+        const who = (view === 'fly' && fcPlayers.length > 2)
+            ? fcPlayers[1 + Math.floor(Math.random() * (fcPlayers.length - 1))]
+            : null;
+        setTimeout(() => {
+            if (!TALKS_OF[view]) return;
+            chatSay(line, 'ta', who ? who.name : '');
+        }, 900 + Math.random() * 1400);
+    }
+
+    function sendChat() {
+        const input = document.getElementById('gm-chat-input');
+        if (!input) return;
+        const text = (input.value || '').trim();
+        if (!text) return;
+        input.value = '';
+        chatSay(text, 'me');
+        if (Math.random() < 0.75) taChatReply();
+    }
+
+    function bindChat() {
+        const send = document.getElementById('gm-chat-send');
+        const input = document.getElementById('gm-chat-input');
+        if (send && !send.__bound) {
+            send.__bound = true;
+            send.addEventListener('click', sendChat);
+        }
+        if (input && !input.__bound) {
+            input.__bound = true;
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); sendChat(); }
+            });
         }
     }
 

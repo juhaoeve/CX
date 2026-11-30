@@ -19,8 +19,8 @@
     <script src="https://cdn.bootcdn.net/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=1130c">
-    <link rel="stylesheet" href="css/home.css?v=1130c">
+    <link rel="stylesheet" href="css/styles.css?v=1130a">
+    <link rel="stylesheet" href="css/home.css?v=1130a">
 
     <style id="css-live-preview-style"></style>
 </head>
@@ -582,7 +582,10 @@
         <div class="settings-section" id="group-members-section" style="display:none;">
             <div class="settings-section-title" style="display:flex;align-items:center;justify-content:space-between;">
                 <span><i class="fas fa-users"></i>群成员</span>
-                <button onclick="openAddGroupMember()" class="modal-btn modal-btn-primary" style="padding:5px 12px;font-size:12px;"><i class="fas fa-plus"></i> 添加</button>
+                <span style="display:flex;gap:6px;">
+                    <button onclick="openPickGroupMembers()" class="modal-btn modal-btn-secondary" style="padding:5px 10px;font-size:12px;"><i class="fas fa-address-book"></i> 从会话拉人</button>
+                    <button onclick="openAddGroupMember()" class="modal-btn modal-btn-primary" style="padding:5px 12px;font-size:12px;"><i class="fas fa-plus"></i> 添加</button>
+                </span>
             </div>
             <div id="group-members-list" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;"></div>
         </div>
@@ -1103,6 +1106,11 @@
                         <div class="setting-pill-row" id="typing-indicator-toggle">
                             <span class="setting-pill-icon"><i class="fas fa-keyboard"></i></span>
                             <span class="setting-pill-label">正在输入</span>
+                            <div class="setting-pill-switch"><div class="setting-pill-knob"></div></div>
+                        </div>
+                        <div class="setting-pill-row" id="card-compose-toggle">
+                            <span class="setting-pill-icon"><i class="fas fa-layer-group"></i></span>
+                            <span class="setting-pill-label">拼好卡</span>
                             <div class="setting-pill-switch"><div class="setting-pill-knob"></div></div>
                         </div>
                     </div>
@@ -2214,38 +2222,41 @@
 
 <div id="dg-editor-modal" style="display:none;"></div>
     <!-- == 核心层 == -->
-    <script src="js/config.js?v=1130c"></script>
-    <script src="js/utils.js?v=1130c"></script>
-    <script src="js/backup-engine.js?v=1130c"></script>
-    <script src="js/state.js?v=1130c"></script>
-    <script src="js/core.js?v=1130c"></script>
+    <script src="js/config.js?v=1130a"></script>
+    <script src="js/utils.js?v=1130a"></script>
+    <script src="js/backup-engine.js?v=1130a"></script>
+    <script src="js/state.js?v=1130a"></script>
+    <script src="js/core.js?v=1130a"></script>
 
     <!-- == 功能模块 == -->
-    <script src="js/features/mood.js?v=1130c"></script>
-    <script src="js/features/envelope.js?v=1130c"></script>
-    <script src="js/features/reply-library.js?v=1130c"></script>
-    <script src="js/features/theme-editor.js?v=1130c"></script>
-    <script src="js/features/group-chat.js?v=1130c"></script>
-    <script src="js/features/call.js?v=1130c"></script>
+    <script src="js/features/mood.js?v=1130a"></script>
+    <script src="js/features/envelope.js?v=1130a"></script>
+    <script src="js/features/reply-library.js?v=1130a"></script>
+    <script src="js/features/theme-editor.js?v=1130a"></script>
+    <script src="js/features/group-chat.js?v=1130a"></script>
+    <script src="js/features/call.js?v=1130a"></script>
 
     <!-- == 主页 与 朋友圈 == -->
-    <script src="js/features/card-pool.js?v=1130c"></script>
-    <script src="js/features/moments.js?v=1130c"></script>
-    <script src="js/features/home.js?v=1130c"></script>
-    <script src="js/features/chat-list.js?v=1130c"></script>
-    <script src="js/features/music-room.js?v=1130c"></script>
-    <script src="js/features/novel-room.js?v=1130c"></script>
-    <script src="js/features/game-room.js?v=1130c"></script>
-    <script src="js/features/card-tricks.js?v=1130c"></script>
-    <script src="js/features/wallet.js?v=1130c"></script>
+    <script src="js/features/card-pool.js?v=1130a"></script>
+    <script src="js/features/fun-extras.js?v=1130a"></script>
+    <script src="js/features/moments.js?v=1130a"></script>
+    <script src="js/features/home-tools.js?v=1130a"></script>
+    <script src="js/features/home.js?v=1130a"></script>
+    <script src="js/features/chat-list.js?v=1130a"></script>
+    <script src="js/features/music-room.js?v=1130a"></script>
+    <script src="js/features/novel-room.js?v=1130a"></script>
+    <script src="js/features/game-room.js?v=1130a"></script>
+    <script src="js/features/card-tricks.js?v=1130a"></script>
+    <script src="js/features/wallet.js?v=1130a"></script>
+    <script src="js/features/tease.js?v=1130a"></script>
 
     <!-- == 合并模块 == -->
-    <script src="js/games.js?v=1130c"></script> 
-    <script src="js/features.js?v=1130c"></script> 
-    <script src="js/data.js?v=1130c"></script>
-    <script src="js/onboarding.js?v=1130c"></script> 
-    <script src="js/listeners.js?v=1130c"></script>
-    <script src="js/app.js?v=1130c"></script>
+    <script src="js/games.js?v=1130a"></script> 
+    <script src="js/features.js?v=1130a"></script> 
+    <script src="js/data.js?v=1130a"></script>
+    <script src="js/onboarding.js?v=1130a"></script> 
+    <script src="js/listeners.js?v=1130a"></script>
+    <script src="js/app.js?v=1130a"></script>
 </body>
 </html>
 

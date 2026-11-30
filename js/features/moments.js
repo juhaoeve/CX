@@ -127,8 +127,11 @@
             const comments = Array.isArray(m.comments) ? m.comments : [];
             const commentHtml = `
                 <div class="mm-comments">
-                    ${comments.map(c => `<div class="mm-comment"><b>${esc(nameOf(c.author))}</b><span>${esc(c.text)}</span></div>`).join('')}
-                    <button class="mm-comment-add" data-comment="${esc(m.id)}"><i class="fas fa-comment-dots"></i> 留言</button>
+                    ${comments.map(c => `<div class="mm-comment" data-cid="${esc(c.id || '')}"><b>${esc(nameOf(c.author))}</b>${c.replyTo ? `<i class="mm-re">回复 ${esc(c.replyTo)}：</i>` : ''}<span>${esc(c.text)}</span></div>`).join('')}
+                    <div class="mm-comment-bar">
+                        <button class="mm-comment-add" data-comment="${esc(m.id)}"><i class="fas fa-comment-dots"></i> 留言</button>
+                        <button class="mm-comment-add mm-comment-ta" data-tacomment="${esc(m.id)}"><i class="fas fa-wand-magic-sparkles"></i> 让 ${esc(nameOf('ta'))} 说一句</button>
+                    </div>
                 </div>`;
             return `
             <div class="mm-item" data-id="${esc(m.id)}">
@@ -239,20 +242,45 @@
                 return;
             }
             const cBtn = e.target.closest('[data-comment]');
+            const taBtn = e.target.closest('[data-tacomment]');
+            if (taBtn) {
+                const ok = await taComment(taBtn.dataset.tacomment);
+                if (!ok) showNotification('TA 刚说过话，先等一会儿', 'warning', 2000);
+                return;
+            }
             if (cBtn) {
                 const item = moments.find(m => m.id === cBtn.dataset.comment);
                 if (!item) return;
-                const text = (prompt('留言：') || '').trim();
-                if (!text) return;
-                if (!Array.isArray(item.comments)) item.comments = [];
-                item.comments.push({
-                    id: 'c' + Date.now().toString(36),
-                    author: 'me',
-                    text,
-                    time: new Date().toISOString()
+                const box = cBtn.closest('.mm-comments');
+                if (!box) return;
+                const openRow = box.querySelector('.mm-cinput-row');
+                if (openRow) { openRow.querySelector('.mm-cinput').focus(); return; }
+                const row = document.createElement('div');
+                row.className = 'mm-cinput-row';
+                row.innerHTML = `<input class="mm-cinput" type="text" maxlength="80" placeholder="留一句…">
+                    <button class="mm-csend">发送</button>`;
+                box.insertBefore(row, box.querySelector('.mm-comment-bar'));
+                const inp = row.querySelector('.mm-cinput');
+                inp.focus();
+                const commit = async () => {
+                    const text = (inp.value || '').trim();
+                    if (!text) { row.remove(); return; }
+                    if (!Array.isArray(item.comments)) item.comments = [];
+                    item.comments.push({
+                        id: 'c' + Date.now().toString(36),
+                        author: 'me',
+                        text,
+                        time: new Date().toISOString()
+                    });
+                    await persist();
+                    renderList();
+                    schedulePartnerReply(item.id);
+                };
+                row.querySelector('.mm-csend').addEventListener('click', commit);
+                inp.addEventListener('keydown', (ev) => {
+                    if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+                    if (ev.key === 'Escape') row.remove();
                 });
-                await persist();
-                renderList();
             }
         });
 
@@ -349,26 +377,61 @@
         const item = moments.find(m => m.id === momentId);
         if (!item) return false;
         if (!Array.isArray(item.comments)) item.comments = [];
-        if (item.comments.some(c => c.author === 'ta')) return false;
+
+        // 找到我最近的一条留言；TA 只对「我最后说的话」回一次，
+        // 而不是像以前那样一条动态一辈子只许 TA 留一次言。
+        let myIdx = -1;
+        for (let i = item.comments.length - 1; i >= 0; i--) {
+            if (item.comments[i].author === 'me') { myIdx = i; break; }
+        }
+        if (myIdx >= 0) {
+            const replied = item.comments.slice(myIdx + 1).some(c => c.author === 'ta');
+            if (replied) return false;
+        } else if (item.comments.some(c => c.author === 'ta')) {
+            return false;
+        }
+
         item.comments.push({
             id: taNewId('c'),
             author: 'ta',
             text: cardLine(44, TA_REPLY_FALLBACK),
+            replyTo: myIdx >= 0 ? (settings.myName || '我') : '',
             time: new Date().toISOString()
         });
         await persist();
         repaintIfOpen();
         try {
-            const brief = String(item.text || '').slice(0, 10);
-            showNotification(`「${nameOf('ta')}」回复了你的朋友圈${brief ? '：' + brief + '…' : ''}`, 'success', 2800);
+            if (myIdx >= 0) {
+                showNotification(`「${nameOf('ta')}」回复了你的留言`, 'success', 2800);
+            } else {
+                const brief = String(item.text || '').slice(0, 10);
+                showNotification(`「${nameOf('ta')}」回复了你的朋友圈${brief ? '：' + brief + '…' : ''}`, 'success', 2800);
+            }
         } catch (e) { }
         return true;
     }
 
     function schedulePartnerReply(momentId) {
-        if (Math.random() > 0.78) return;
-        const delay = 4000 + Math.random() * 9000;
-        setTimeout(() => { taComment(momentId).catch(() => { }); }, delay);
+        // 同一条动态短时间只排一次
+        if (!window.__mmReplyTimers) window.__mmReplyTimers = {};
+        if (window.__mmReplyTimers[momentId]) return;
+        if (Math.random() > 0.8) return;
+        const delay = 3500 + Math.random() * 9000;
+        window.__mmReplyTimers[momentId] = true;
+        setTimeout(() => {
+            delete window.__mmReplyTimers[momentId];
+            taComment(momentId).catch(() => { });
+        }, delay);
+    }
+
+    function needsReply(m) {
+        const cs = Array.isArray(m.comments) ? m.comments : [];
+        let myIdx = -1;
+        for (let i = cs.length - 1; i >= 0; i--) {
+            if (cs[i].author === 'me') { myIdx = i; break; }
+        }
+        if (myIdx >= 0) return !cs.slice(myIdx + 1).some(c => c.author === 'ta');
+        return m.author === 'me' ? !cs.some(c => c.author === 'ta') : false;
     }
 
     function aiTick() {
@@ -377,11 +440,9 @@
             taPost().catch(() => { });
             return;
         }
-        // 二、给我的旧动态补一条留言
-        if (Math.random() < 0.12) {
-            const cand = moments.filter(m => m.author === 'me'
-                && Array.isArray(m.comments) && !m.comments.some(c => c.author === 'ta'))
-                .slice(-4);
+        // 二、给我还没被回过的动态 / 留言补一句
+        if (Math.random() < 0.16) {
+            const cand = moments.filter(needsReply).slice(0, 5);
             if (cand.length) {
                 const pick = cand[Math.floor(Math.random() * cand.length)];
                 taComment(pick.id).catch(() => { });

@@ -186,7 +186,9 @@ autoSendInterval: 5,
         partnerPokeCustomSoundUrl: '',
         soundVolume: 0.15,
         bottomCollapseMode: false,
-        emojiMixEnabled: true
+        emojiMixEnabled: true,
+        cardCompose: true,
+        partnerMoneyEnabled: true
             };
         }
 
@@ -420,6 +422,13 @@ const loadData = async () => {
             if (lsBg) {
                 applyBackground(lsBg);
                 localforage.setItem(getStorageKey('chatBackground'), lsBg);
+            } else {
+                // 这个会话没设过背景 —— 必须把上一个会话留下的壁纸清掉，
+                // 否则聊天背景会在所有会话里“通用”。
+                try {
+                    document.documentElement.style.removeProperty('--chat-bg-image');
+                    document.body.classList.remove('with-background');
+                } catch (e) { }
             }
         }
 
@@ -876,12 +885,13 @@ function manageAutoSendTimer() {
                 '#typing-indicator-toggle': 'typingIndicatorEnabled',
                 '#read-no-reply-toggle': 'allowReadNoReply',
                 '#emoji-mix-toggle': 'emojiMixEnabled',
+                '#card-compose-toggle': 'cardCompose',
                 '#auto-send-toggle': 'autoSendEnabled'
             };
             for (const [sel, prop] of Object.entries(_pillSyncMap)) {
                 const el = document.querySelector(sel);
                 if (el) {
-                    const val = prop === 'emojiMixEnabled' ? (settings[prop] !== false) : !!settings[prop];
+                    const val = (prop === 'emojiMixEnabled' || prop === 'cardCompose') ? (settings[prop] !== false) : !!settings[prop];
                     el.classList.toggle('active', val);
                 }
             }
@@ -1072,10 +1082,32 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         const _isRp = _pay.kind === 'redpacket';
         const _amt = Number(_pay.amount || 0).toFixed(2);
         const _memo = _esc(_pay.memo || '') || (_isRp ? '恭喜发财，大吉大利' : '转账');
-        messageHTML = `<div class="pay-card ${_isRp ? 'pay-rp' : 'pay-tr'}">
+        const _ps = _pay.state || 'accepted';
+        const _stateChip = _ps === 'pending'
+            ? (msg.sender === 'user' ? '等对方领取' : '待你处理')
+            : (_ps === 'returned' ? '已退还' : '已收下');
+        const _canAnswer = (_ps === 'pending' && msg.sender !== 'user' && typeof window.PayFlow === 'object');
+        messageHTML = `<div class="pay-card ${_isRp ? 'pay-rp' : 'pay-tr'} ${_ps === 'returned' ? 'pay-returned' : ''}">
             <span class="pay-icon"><i class="fas ${_isRp ? 'fa-gift' : 'fa-yen-sign'}"></i></span>
             <span class="pay-body"><b>¥${_amt}</b><em>${_memo}</em></span>
-            <span class="pay-tag">${_isRp ? '红包' : '转账'}</span>
+            <span class="pay-tag">${_isRp ? '红包' : '转账'}<em class="pay-state">${_stateChip}</em></span>
+        </div>${_canAnswer ? `<div class="pay-acts">
+            <button class="pay-act yes" data-pay-act="accept" data-pay-id="${_esc(String(msg.id))}">收下</button>
+            <button class="pay-act no" data-pay-act="return" data-pay-id="${_esc(String(msg.id))}">退还</button>
+        </div>` : ''}`;
+    } else if (msg.special && msg.special.card) {
+        const _cEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const _card = msg.special.card;
+        const _cardDone = msg.special.state && msg.special.state !== 'pending';
+        const _opts = Array.isArray(_card.options) ? _card.options : [];
+        messageHTML = `<div class="act-card ${_cardDone ? 'act-card-done' : ''}">
+            <div class="act-card-head"><i class="fas ${_cardDone ? 'fa-circle-check' : 'fa-triangle-exclamation'}"></i>${_cEsc(_card.title || '')}</div>
+            <div class="act-card-text">${_cEsc(_card.text || '')}</div>
+            ${_cardDone
+                ? `<div class="act-card-res">${_cEsc(_card.result || msg.special.state)}</div>`
+                : (_opts.length
+                    ? `<div class="act-card-btns">${_opts.map(o => `<button class="act-card-btn ${o.tone || ''}" data-card-act="${_cEsc(o.v)}" data-card-id="${_cEsc(String(msg.id))}">${_cEsc(o.label)}</button>`).join('')}</div>`
+                    : `<div class="act-card-wait">等待对方回应…</div>`)}
         </div>`;
     } else if (msg.replyTo) {
         const repliedText = msg.replyTo.text || (msg.replyTo.image ? '🖼 图片' : '[消息]');
@@ -1096,6 +1128,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-recalled`;
     } else if (_pay) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-pay`;
+    } else if (msg.special && msg.special.card) {
+        messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-card`;
     } else if (isImageOnly) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-image-bubble-none`;
     } else {
@@ -1825,6 +1859,10 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                                 }
                             }
                         })();
+                    }
+                    /* 梦角的额外小动作：拼好卡 / 发红包转账 */
+                    if (i === replyCount - 1 && window.FunExtras && typeof window.FunExtras.afterPartnerReply === 'function') {
+                        try { window.FunExtras.afterPartnerReply(); } catch (_fe) {}
                     }
                     } catch (e) {
                         console.error('[simulateReply] 渲染/回填出错:', e);

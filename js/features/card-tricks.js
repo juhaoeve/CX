@@ -120,6 +120,11 @@
                 type: 'normal'
             });
             if (typeof playSound === 'function') playSound('message');
+            if (window.FunExtras && typeof window.FunExtras.notifyStolen === 'function') {
+                window.FunExtras.notifyStolen(src.text);
+            } else if (typeof showNotification === 'function') {
+                showNotification('「' + speakNameOf(msg) + '」偷偷收走了你说的话：' + String(src.text).slice(0, 18), 'info', 3400);
+            }
             return true;
         } catch (e) {
             console.warn('[tricks] 偷卡片失败', e);

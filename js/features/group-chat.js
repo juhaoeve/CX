@@ -71,7 +71,7 @@ function saveGroupChatSettings() {
         showName: groupChatSettings.showName,
         members: members.map(function(m) {
             if (!m.id) m.id = 'gcm_' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
-            return { name: m.name, id: m.id, avatarRef: 'gca_' + m.id };
+            return { name: m.name, id: m.id, sid: m.sid || null, avatarRef: 'gca_' + m.id };
         })
     };
     try {
@@ -214,6 +214,82 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     setTimeout(updateGroupModeUI, 200);
 });
+
+/* 从现有会话里勾选梦角拉进群 */
+window.openPickGroupMembers = async function() {
+    var PFX = (typeof APP_PREFIX !== 'undefined' && APP_PREFIX) ? APP_PREFIX : 'CHAT_APP_V3_';
+    var curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+    var sessions = [];
+    try { sessions = (await localforage.getItem(PFX + 'sessionList')) || []; } catch (e) { }
+
+    var rows = [];
+    for (var i = 0; i < sessions.length; i++) {
+        var s = sessions[i];
+        if (!s || !s.id || s.id === curSid) continue;
+        var p = PFX + s.id + '_';
+        var name = s.name || '未命名';
+        var avatar = null;
+        try {
+            var st = await localforage.getItem(p + 'chatSettings');
+            if (st && st.partnerName) name = st.partnerName;
+            avatar = await localforage.getItem(p + 'partnerAvatar');
+        } catch (e) { }
+        var already = (groupChatSettings.members || []).some(function(m) {
+            return (m.sid && m.sid === s.id) || m.name === name;
+        });
+        rows.push({ sid: s.id, name: name, avatar: avatar || '', already: already });
+    }
+
+    var overlay = document.createElement('div');
+    overlay.id = 'grp-pick-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.5);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;';
+    overlay.innerHTML = `
+        <div style="background:var(--secondary-bg);border-radius:18px;padding:18px;width:88%;max-width:380px;max-height:78vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4);">
+            <div style="font-size:14px;font-weight:700;color:var(--text-primary);margin-bottom:4px;"><i class="fas fa-address-book" style="color:var(--accent-color);font-size:12px;"></i> 从会话里拉人</div>
+            <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:12px;">这些是你已经建过的梦角，勾上就等于把他拉进这个群</div>
+            <div id="grp-pick-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-bottom:14px;">
+                ${rows.length ? rows.map(function(r) {
+                    return '<label style="display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--border-color);border-radius:12px;background:var(--primary-bg);cursor:pointer;">'
+                        + '<input type="checkbox" data-sid="' + r.sid + '" data-name="' + String(r.name).replace(/"/g,'&quot;') + '" data-avatar="' + (r.avatar ? '1' : '') + '" ' + (r.already ? 'checked' : '') + ' style="accent-color:var(--accent-color);width:15px;height:15px;">'
+                        + (r.avatar ? '<img src="' + r.avatar + '" style="width:30px;height:30px;border-radius:50%;object-fit:cover;">' : '<div style="width:30px;height:30px;border-radius:50%;background:rgba(var(--accent-color-rgb),.15);display:flex;align-items:center;justify-content:center;"><i class="fas fa-user" style="font-size:12px;color:var(--accent-color);"></i></div>')
+                        + '<span style="flex:1;font-size:12.5px;color:var(--text-primary);">' + r.name + '</span>'
+                        + '</label>';
+                }).join('') : '<div style="text-align:center;padding:24px;color:var(--text-secondary);font-size:12.5px;">还没有别的会话，先去列表里建一个梦角吧</div>'}
+            </div>
+            <div style="display:flex;gap:9px;">
+                <button id="grp-pick-cancel" style="flex:1;padding:10px;border:1px solid var(--border-color);border-radius:12px;background:none;color:var(--text-secondary);font-size:13px;cursor:pointer;font-family:var(--font-family);">取消</button>
+                <button id="grp-pick-ok" style="flex:2;padding:10px;border:none;border-radius:12px;background:var(--accent-color);color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:var(--font-family);">确定</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+
+    function close2() { overlay.remove(); }
+    overlay.addEventListener('click', function(ev) { if (ev.target === overlay) close2(); });
+    overlay.querySelector('#grp-pick-cancel').onclick = close2;
+    overlay.querySelector('#grp-pick-ok').onclick = async function() {
+        var checked = Array.prototype.slice.call(overlay.querySelectorAll('#grp-pick-list input[type=checkbox]'));
+        var want = {};
+        checked.forEach(function(c) { if (c.checked) want[c.dataset.sid] = { name: c.dataset.name, hasAvatar: c.dataset.avatar === '1' }; });
+
+        // 先删掉被取消勾选的（只删来自会话的成员，手写成员不动）
+        groupChatSettings.members = (groupChatSettings.members || []).filter(function(m) {
+            if (!m.sid) return true;
+            return !!want[m.sid];
+        });
+        // 再补上新增的
+        for (var sid in want) {
+            if (!groupChatSettings.members.some(function(m) { return m.sid === sid; })) {
+                var avatar = null;
+                try { avatar = await localforage.getItem(PFX + sid + '_partnerAvatar'); } catch (e) { }
+                groupChatSettings.members.push({ name: want[sid].name, sid: sid, avatar: avatar || null });
+            }
+        }
+        saveGroupChatSettings();
+        renderGroupMembersList();
+        close2();
+        if (typeof showNotification === 'function') showNotification('群成员已更新', 'success', 1800);
+    };
+};
 
 window.openAddGroupMember = function() {
     _groupMemberAvatarDataUrl = null;

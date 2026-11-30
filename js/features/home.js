@@ -12,16 +12,18 @@
     const STORE_KEY = 'home_togetherDate';
 
     const APPS = [
-        { key: 'chat', icon: 'fa-comment-dots', label: '聊天', action: () => openChatList() },
-        { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', action: () => triggerLegacy('envelope-function') },
-        { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', action: () => openMoments() },
-        { key: 'music', icon: 'fa-music', label: '音乐', action: () => openMusicRoom() },
-        { key: 'novel', icon: 'fa-book-open-reader', label: '小说', action: () => openNovelRoom() },
-        { key: 'game', icon: 'fa-gamepad', label: '游戏', action: () => openGameRoom() },
-        { key: 'calendar', icon: 'fa-calendar-days', label: '日历', action: () => triggerLegacy('mood-function') },
-        { key: 'anniversary', icon: 'fa-heart', label: '纪念日', action: () => triggerLegacy('anniversary-function') },
-        { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', action: () => triggerLegacy('fortune-lenormand-function') },
-        { key: 'favorites', icon: 'fa-bookmark', label: '收藏', action: () => openFavorites() }
+        { key: 'chat', icon: 'fa-comment-dots', label: '聊天', page: 1, action: () => openChatList() },
+        { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', page: 1, action: () => triggerLegacy('envelope-function') },
+        { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', page: 1, action: () => openMoments() },
+        { key: 'music', icon: 'fa-music', label: '音乐', page: 1, action: () => openMusicRoom() },
+        { key: 'novel', icon: 'fa-book-open-reader', label: '小说', page: 1, action: () => openNovelRoom() },
+        { key: 'game', icon: 'fa-gamepad', label: '游戏', page: 1, action: () => openGameRoom() },
+        { key: 'calendar', icon: 'fa-calendar-days', label: '日历', page: 1, action: () => triggerLegacy('mood-function') },
+        { key: 'anniversary', icon: 'fa-heart', label: '纪念日', page: 1, action: () => triggerLegacy('anniversary-function') },
+        { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', page: 2, action: () => triggerLegacy('fortune-lenormand-function') },
+        { key: 'favorites', icon: 'fa-bookmark', label: '收藏', page: 2, action: () => openFavorites() },
+        { key: 'ledger', icon: 'fa-wallet', label: '记账', page: 2, action: () => openTool('openLedger') },
+        { key: 'period', icon: 'fa-droplet', label: '经期', page: 2, action: () => openTool('openPeriod') }
     ];
 
     const QUOTES = [
@@ -347,28 +349,61 @@
                     <span id="hs-date-label"></span>
                 </div>
 
-                <div class="hs-hero">
-                    <div class="hs-couple">
-                        <div class="hs-avatar hs-avatar-me" id="hs-avatar-me"><i class="fas fa-user"></i></div>
-                        <div class="hs-heart"><i class="fas fa-heart"></i></div>
-                        <div class="hs-avatar hs-avatar-ta" id="hs-avatar-ta"><i class="fas fa-user"></i></div>
-                    </div>
+                <div class="hs-widget hs-hero" id="hs-hero">
+                    <div class="hs-hero-bg" id="hs-hero-bg"></div>
+                    <div class="hs-hero-inner">
+                        <div class="hs-couple">
+                            <div class="hs-avatar hs-avatar-me" id="hs-avatar-me"><i class="fas fa-user"></i></div>
+                            <div class="hs-heart"><i class="fas fa-heart"></i></div>
+                            <div class="hs-avatar hs-avatar-ta" id="hs-avatar-ta"><i class="fas fa-user"></i></div>
+                        </div>
 
-                    <div class="hs-names">
-                        <b id="hs-name-me">我</b><i>×</i><b id="hs-name-ta">梦角</b>
-                    </div>
+                        <div class="hs-names">
+                            <b id="hs-name-me">我</b><i>×</i><b id="hs-name-ta">梦角</b>
+                        </div>
 
-                    <button class="hs-days" id="hs-days-btn" title="点击设置在一起的第一天">
-                        <span class="hs-days-label">在一起的第</span>
-                        <span class="hs-days-num" id="hs-days-num">1</span>
-                        <span class="hs-days-label">天</span>
-                    </button>
-                    <div class="hs-days-sub" id="hs-days-sub"></div>
-                    <div class="hs-days-tip" id="hs-days-tip" style="display:none">点击上方数字，设置你们开始的那一天</div>
+                        <button class="hs-days" id="hs-days-btn" title="点击设置在一起的第一天">
+                            <span class="hs-days-label">在一起的第</span>
+                            <span class="hs-days-num" id="hs-days-num">1</span>
+                            <span class="hs-days-label">天</span>
+                        </button>
+                        <div class="hs-days-sub" id="hs-days-sub"></div>
+                        <div class="hs-days-tip" id="hs-days-tip" style="display:none">点击上方数字，设置你们开始的那一天</div>
+                    </div>
                 </div>
 
-                <div class="hs-grid" id="hs-grid"></div>
-                <div class="hs-grid-tip">长按图标换图 · 长按空白处换背景 · 点头像换头像</div>
+                <div class="hs-widget hs-steps" id="hs-steps-widget" title="看看今天走了多少步">
+                    <div class="hs-w-ic"><i class="fas fa-shoe-prints"></i></div>
+                    <div class="hs-w-main">
+                        <div class="hs-w-title">今日步数 · <span id="hs-steps-name">梦角</span></div>
+                        <div class="hs-w-big"><b data-ht="steps-ta">0</b><span>步</span></div>
+                    </div>
+                    <div class="hs-w-side">
+                        <em data-ht="steps-me">我 0</em>
+                        <i class="fas fa-chevron-right"></i>
+                    </div>
+                </div>
+
+                <div class="hs-widget hs-care" id="hs-care-widget">
+                    <button class="hs-care-row" id="hs-care-water">
+                        <span class="hs-care-ic"><i class="fas fa-mug-hot"></i></span>
+                        <span class="hs-care-main"><b>喝水</b><em data-ht="water">--</em></span>
+                    </button>
+                    <span class="hs-care-split"></span>
+                    <button class="hs-care-row" id="hs-care-meal">
+                        <span class="hs-care-ic"><i class="fas fa-utensils"></i></span>
+                        <span class="hs-care-main"><b>吃饭</b><em data-ht="meal">--</em></span>
+                    </button>
+                </div>
+
+                <div class="hs-pager" id="hs-pager">
+                    <div class="hs-track" id="hs-track">
+                        <div class="hs-page"><div class="hs-grid" data-page="1"></div></div>
+                        <div class="hs-page"><div class="hs-grid" data-page="2"></div></div>
+                    </div>
+                    <div class="hs-dots" id="hs-dots"><i class="active"></i><i></i></div>
+                </div>
+                <div class="hs-grid-tip">长按图标换图 · 长按头像组件换背景 · 长按空白处换壁纸</div>
 
                 <div class="hs-quote" id="hs-quote"></div>
             </div>`;
@@ -380,19 +415,192 @@
     }
 
     function renderGrid() {
-        const grid = document.getElementById('hs-grid');
-        if (!grid) return;
-        grid.innerHTML = APPS.map(app => {
-            const custom = icons[app.key];
-            const inner = custom
-                ? `<img src="${esc(custom)}" alt="">`
-                : `<i class="fas ${app.icon}"></i>`;
-            return `
-            <button class="hs-app" data-app="${app.key}">
-                <span class="hs-app-icon${custom ? ' hs-app-icon-custom' : ''}">${inner}</span>
-                <span class="hs-app-label">${app.label}</span>
-            </button>`;
-        }).join('');
+        document.querySelectorAll('#home-screen .hs-grid').forEach(grid => {
+            const page = Number(grid.dataset.page) || 1;
+            grid.innerHTML = APPS.filter(a => a.page === page).map(app => {
+                const custom = icons[app.key];
+                const inner = custom
+                    ? `<img src="${esc(custom)}" alt="">`
+                    : `<i class="fas ${app.icon}"></i>`;
+                return `
+                <button class="hs-app" data-app="${app.key}">
+                    <span class="hs-app-icon${custom ? ' hs-app-icon-custom' : ''}">${inner}</span>
+                    <span class="hs-app-label">${app.label}</span>
+                </button>`;
+            }).join('');
+        });
+    }
+
+    function openTool(name) {
+        if (window.HomeTools && typeof window.HomeTools[name] === 'function') {
+            window.HomeTools[name]();
+        } else {
+            showNotification('这个小工具还没加载好', 'warning', 2200);
+        }
+    }
+
+    /* ---------------- 头像组件的背景 ---------------- */
+    const HERO_PRESETS = [
+        'linear-gradient(135deg, #fdf4e9 0%, #f7dfca 100%)',
+        'linear-gradient(135deg, #eef4fc 0%, #cfe0f6 100%)',
+        'linear-gradient(135deg, #f6f0fc 0%, #dfd3f4 100%)',
+        'linear-gradient(135deg, #eef8f2 0%, #cfe8da 100%)',
+        'linear-gradient(135deg, #fdf1f4 0%, #f6d3de 100%)',
+        'linear-gradient(160deg, #2f2b28 0%, #55483f 100%)'
+    ];
+
+    let heroBg = '';
+    let heroBgModal = null;
+
+    function heroBgKey() {
+        try { return getStorageKey('homeHeroBg'); } catch (e) { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'homeHeroBg'; }
+    }
+
+    function loadHeroBg() {
+        try {
+            const v = localStorage.getItem(heroBgKey());
+            heroBg = v && /^(data:image|linear-gradient|#|rgb)/.test(v) ? v : '';
+        } catch (e) { heroBg = ''; }
+    }
+
+    function applyHeroBg() {
+        const layer = document.getElementById('hs-hero-bg');
+        const hero = document.getElementById('hs-hero');
+        if (!layer) return;
+        if (heroBg && /^data:image/.test(heroBg)) {
+            layer.style.backgroundImage = `url(${heroBg})`;
+            layer.style.backgroundSize = 'cover';
+            layer.style.backgroundPosition = 'center';
+            layer.style.background = `linear-gradient(rgba(0,0,0,0),rgba(0,0,0,0)), url(${heroBg}) center/cover no-repeat`;
+            if (hero) {
+                hero.classList.add('hs-hero-has-img');
+                hero.classList.remove('hs-hero-has-tint');
+            }
+        } else if (heroBg) {
+            layer.style.background = heroBg;
+            if (hero) {
+                hero.classList.remove('hs-hero-has-img');
+                hero.classList.add('hs-hero-has-tint');
+            }
+        } else {
+            layer.style.background = '';
+            layer.style.backgroundImage = '';
+            layer.style.backgroundSize = '';
+            if (hero) {
+                hero.classList.remove('hs-hero-has-img');
+                hero.classList.remove('hs-hero-has-tint');
+            }
+        }
+    }
+
+    function saveHeroBg(v) {
+        heroBg = v || '';
+        try {
+            if (heroBg) localStorage.setItem(heroBgKey(), heroBg);
+            else localStorage.removeItem(heroBgKey());
+        } catch (e) {
+            showNotification('图太大了存不下，换张小一点的', 'warning', 2600);
+        }
+        applyHeroBg();
+    }
+
+    function compressToHeroBg(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = reject;
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onerror = reject;
+                img.onload = () => {
+                    const maxW = 1000;
+                    const scale = Math.min(1, maxW / img.width);
+                    const w = Math.round(img.width * scale);
+                    const h = Math.round(img.height * scale);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w; canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                    try { resolve(canvas.toDataURL('image/jpeg', 0.78)); }
+                    catch (err) { reject(err); }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function buildHeroBgModal() {
+        if (heroBgModal) return heroBgModal;
+        heroBgModal = document.createElement('div');
+        heroBgModal.className = 'hs-modal hs-hidden';
+        heroBgModal.id = 'hs-hero-bg-modal';
+        heroBgModal.innerHTML = `
+            <div class="hs-modal-card">
+                <div class="hs-modal-title">头像组件背景</div>
+                <div class="hs-modal-desc">选一个底色，或者放一张你们俩的照片</div>
+                <div class="hs-bg-presets" id="hs-hero-presets">
+                    ${HERO_PRESETS.map((g, i) => `<button class="hs-bg-dot" data-hp="${i}" style="background:${g}"></button>`).join('')}
+                    <button class="hs-bg-dot hs-bg-none" data-hp="none" title="恢复默认"><i class="fas fa-ban"></i></button>
+                </div>
+                <div class="hs-bg-preview" id="hs-hero-preview">当前：默认</div>
+                <div class="hs-modal-actions">
+                    <button class="hs-btn" id="hs-hero-reset">恢复默认</button>
+                    <button class="hs-btn hs-btn-primary" id="hs-hero-pick">选择图片</button>
+                </div>
+                <button class="hs-modal-cancel" id="hs-hero-cancel">取消</button>
+                <input type="file" id="hs-hero-file" accept="image/*" style="display:none">
+            </div>`;
+        document.body.appendChild(heroBgModal);
+
+        const close = () => heroBgModal.classList.add('hs-hidden');
+        heroBgModal.querySelector('#hs-hero-cancel').addEventListener('click', close);
+        heroBgModal.addEventListener('click', (e) => { if (e.target === heroBgModal) close(); });
+
+        heroBgModal.querySelector('#hs-hero-presets').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-hp]');
+            if (!btn) return;
+            const v = btn.dataset.hp;
+            saveHeroBg(v === 'none' ? '' : HERO_PRESETS[Number(v)]);
+            updateHeroPreview();
+        });
+
+        heroBgModal.querySelector('#hs-hero-reset').addEventListener('click', () => {
+            saveHeroBg('');
+            updateHeroPreview();
+        });
+
+        const fileInput = heroBgModal.querySelector('#hs-hero-file');
+        heroBgModal.querySelector('#hs-hero-pick').addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', async (e) => {
+            const f = e.target.files && e.target.files[0];
+            if (!f) return;
+            try {
+                const data = await compressToHeroBg(f);
+                saveHeroBg(data);
+                updateHeroPreview();
+                showNotification('头像组件背景换好了', 'success', 1800);
+            } catch (err) {
+                showNotification('这张图读不出来，换一张试试', 'warning', 2400);
+            }
+            e.target.value = '';
+        });
+
+        return heroBgModal;
+    }
+
+    function updateHeroPreview() {
+        const p = document.getElementById('hs-hero-preview');
+        if (!p) return;
+        p.textContent = heroBg ? '当前：自定义' : '当前：默认';
+    }
+
+    function openHeroBgModal() {
+        buildHeroBgModal();
+        updateHeroPreview();
+        heroBgModal.classList.remove('hs-hidden');
+    }
+
+    function closeHeroBgModal() {
+        if (heroBgModal) heroBgModal.classList.add('hs-hidden');
     }
 
     function renderHero() {
@@ -632,6 +840,38 @@
     let pressApp = null;
     let longPressFired = false;
 
+    /* ---------------- 分页 ---------------- */
+    let currentPage = 1;
+    let swipeStart = null;
+
+    function setPage(n) {
+        currentPage = n === 2 ? 2 : 1;
+        const track = document.getElementById('hs-track');
+        // 轨道宽度是容器的 200%，所以一页 = 轨道自身宽度的 50%
+        if (track) track.style.transform = `translateX(-${(currentPage - 1) * 50}%)`;
+        const dots = document.getElementById('hs-dots');
+        if (dots) {
+            Array.prototype.forEach.call(dots.children, (d, i) => {
+                d.classList.toggle('active', i === currentPage - 1);
+            });
+        }
+    }
+
+    function startSwipe(e) {
+        swipeStart = { x: e.clientX, y: e.clientY, t: Date.now() };
+    }
+
+    function endSwipe(e) {
+        if (!swipeStart) return;
+        const dx = e.clientX - swipeStart.x;
+        const dy = e.clientY - swipeStart.y;
+        const dt = Date.now() - swipeStart.t;
+        swipeStart = null;
+        if (dt > 900 || Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return;
+        if (dx < 0 && currentPage === 1) setPage(2);
+        else if (dx > 0 && currentPage === 2) setPage(1);
+    }
+
     function cancelPress() {
         if (pressTimer) clearTimeout(pressTimer);
         pressTimer = null;
@@ -639,7 +879,7 @@
     }
 
     function bind() {
-        const grid = document.getElementById('hs-grid');
+        const grid = document.getElementById('hs-pager');
         grid.addEventListener('click', (e) => {
             if (longPressFired) { longPressFired = false; return; }
             const btn = e.target.closest('[data-app]');
@@ -653,8 +893,9 @@
         // 长按 / 右键 → 换图标
         grid.addEventListener('pointerdown', (e) => {
             const btn = e.target.closest('[data-app]');
-            if (!btn) return;
+            if (!btn) { startSwipe(e); return; }
             cancelPress();
+            swipeStart = null;
             pressApp = btn.dataset.app;
             pressStart = { x: e.clientX, y: e.clientY };
             longPressFired = false;
@@ -673,12 +914,55 @@
             grid.addEventListener(ev, cancelPress);
         });
 
+        // 左右滑动换页
+        grid.addEventListener('pointerup', endSwipe);
+        grid.addEventListener('pointercancel', () => { swipeStart = null; });
+        grid.addEventListener('pointerleave', () => { swipeStart = null; });
+
+        const dots = document.getElementById('hs-dots');
+        if (dots) {
+            dots.addEventListener('click', (e) => {
+                const i = Array.prototype.indexOf.call(dots.children, e.target);
+                if (i >= 0) setPage(i + 1);
+            });
+        }
+
         grid.addEventListener('contextmenu', (e) => {
             const btn = e.target.closest('[data-app]');
             if (!btn) return;
             e.preventDefault();
             openIconModal(btn.dataset.app);
         });
+
+        // 头像组件：长按换背景
+        const hero = document.getElementById('hs-hero');
+        if (hero) {
+            let heroTimer = null;
+            hero.addEventListener('pointerdown', (e) => {
+                if (e.target.closest('#hs-days-btn, .hs-avatar')) return;
+                if (heroTimer) clearTimeout(heroTimer);
+                heroTimer = setTimeout(() => {
+                    heroTimer = null;
+                    openHeroBgModal();
+                }, 600);
+            });
+            ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach(ev => {
+                hero.addEventListener(ev, (e) => {
+                    if (ev === 'pointermove' && e.target.closest('#hs-days-btn, .hs-avatar')) return;
+                    if (heroTimer) { clearTimeout(heroTimer); heroTimer = null; }
+                });
+            });
+            hero.addEventListener('contextmenu', (e) => {
+                if (e.target.closest('#hs-days-btn, .hs-avatar')) return;
+                e.preventDefault();
+                openHeroBgModal();
+            });
+        }
+
+        const stepsW = document.getElementById('hs-steps-widget');
+        if (stepsW) stepsW.addEventListener('click', () => openTool('openSteps'));
+        const careW = document.getElementById('hs-care-widget');
+        if (careW) careW.addEventListener('click', () => openTool('openCare'));
 
         const daysBtn = document.getElementById('hs-days-btn');
         if (daysBtn) daysBtn.addEventListener('click', openDateModal);
@@ -700,7 +984,7 @@
 
         // 长按主页空白处 / 右键 → 换背景
         screen.addEventListener('pointerdown', (e) => {
-            if (e.target.closest('button, input, .hs-modal, .hs-app, .hs-avatar, .hs-days')) return;
+            if (e.target.closest('button, input, .hs-modal, .hs-app, .hs-avatar, .hs-days, .hs-widget')) return;
             if (bgPressTimer) clearTimeout(bgPressTimer);
             bgPressStart = { x: e.clientX, y: e.clientY };
             bgPressFired = false;
@@ -725,7 +1009,7 @@
             });
         });
         screen.addEventListener('contextmenu', (e) => {
-            if (e.target.closest('button, input, .hs-app, .hs-avatar, .hs-days')) return;
+            if (e.target.closest('button, input, .hs-app, .hs-avatar, .hs-days, .hs-widget')) return;
             e.preventDefault();
             openBgModal();
         });
@@ -735,6 +1019,7 @@
                 closeDateModal();
                 closeIconModal();
                 closeBgModal();
+                closeHeroBgModal();
             }
         });
 
@@ -756,15 +1041,25 @@
     }
 
     /* ---------------- 对外 ---------------- */
+    function refreshWidgets() {
+        if (window.HomeTools && typeof window.HomeTools.refresh === 'function') {
+            try { window.HomeTools.refresh(); } catch (e) {}
+        }
+    }
+
     function show() {
         if (!screen) return;
         loadIcons();
         loadBg();
+        loadHeroBg();
         applyBg();
+        applyHeroBg();
         renderGrid();
         renderHero();
+        setPage(1);
         watchAvatars();
         tickClock();
+        refreshWidgets();
         screen.classList.remove('hs-hidden');
     }
 
@@ -777,12 +1072,16 @@
         await loadDate();
         loadIcons();
         loadBg();
+        loadHeroBg();
         build();
         applyBg();
+        applyHeroBg();
         renderHero();
+        setPage(1);
         watchAvatars();
         tickClock();
         setInterval(tickClock, 30000);
+        setInterval(refreshWidgets, 30000);
 
         // 立即挂出主页：欢迎屏 / 开屏声明层级更高，会自然盖住它
         show();
@@ -801,11 +1100,15 @@
             await loadDate();
             loadIcons();
             loadBg();
+            loadHeroBg();
             applyBg();
+            applyHeroBg();
             renderGrid();
             renderHero();
+            setPage(1);
             watchAvatars();
             tickClock();
+            refreshWidgets();
         },
         bindHeaderButton: ensureHeaderButton
     };
