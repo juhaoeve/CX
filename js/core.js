@@ -364,8 +364,11 @@ const loadData = async () => {
                 ...m, timestamp: new Date(m.timestamp)
             }));
         } else {
+            // 只恢复「本会话自己的」备份；跨会话的备份绝不搬过来，
+            // 否则新建的梦角会顶着上一个角色的聊天记录和名字。
             const backup = _tryRecoverFromBackup();
-            if (backup && Array.isArray(backup.messages) && backup.messages.length > 0) {
+            const backupSameSession = backup && (!backup.sessionId || backup.sessionId === SESSION_ID);
+            if (backupSameSession && Array.isArray(backup.messages) && backup.messages.length > 0) {
                 const timeSince = Math.round((Date.now() - backup.ts) / 60000);
                 console.warn(`[loadData] 主存储无消息，正在从备份恢复（备份时间：${timeSince} 分钟前）`);
                 messages = backup.messages.map(m => ({
@@ -560,6 +563,12 @@ function _tryRecoverFromBackup() {
 const saveData = async () => {
     if (!SESSION_ID) {
         console.warn('[saveData] SESSION_ID 尚未初始化，跳过保存以防数据写入临时 key');
+        return;
+    }
+    // 会话切换的瞬间，内存里还是旧会话的数据、SESSION_ID 却已经是新的，
+    // 这时任何一次保存都会把旧角色搬进新角色。直接跳过。
+    if (typeof window !== 'undefined' && window.__sessionLock) {
+        console.warn('[saveData] 正在切换会话，跳过本次保存');
         return;
     }
 
@@ -1049,11 +1058,24 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         }
     }
 
+    const _pay = (msg.special && (msg.special.kind === 'transfer' || msg.special.kind === 'redpacket')) ? msg.special : null;
     let messageHTML = '';
     if (msg.recalled) {
         const _recallWho = String(msg.sender && msg.sender !== 'user' ? msg.sender : (settings.partnerName || '对方'))
             .replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-        messageHTML = `<div class="msg-recalled">「${_recallWho}」撤回了一条消息</div>`;
+        messageHTML = (typeof window.buildRecalledHTML === 'function')
+            ? window.buildRecalledHTML(_recallWho, msg.text || '')
+            : `<div class="msg-recalled">「${_recallWho}」撤回了一条消息</div>`;
+    } else if (_pay) {
+        const _esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const _isRp = _pay.kind === 'redpacket';
+        const _amt = Number(_pay.amount || 0).toFixed(2);
+        const _memo = _esc(_pay.memo || '') || (_isRp ? '恭喜发财，大吉大利' : '转账');
+        messageHTML = `<div class="pay-card ${_isRp ? 'pay-rp' : 'pay-tr'}">
+            <span class="pay-icon"><i class="fas ${_isRp ? 'fa-gift' : 'fa-yen-sign'}"></i></span>
+            <span class="pay-body"><b>¥${_amt}</b><em>${_memo}</em></span>
+            <span class="pay-tag">${_isRp ? '红包' : '转账'}</span>
+        </div>`;
     } else if (msg.replyTo) {
         const repliedText = msg.replyTo.text || (msg.replyTo.image ? '🖼 图片' : '[消息]');
         const repliedSender = msg.replyTo.sender === 'user' ? (settings.myName || '我') : (settings.partnerName || '对方');
@@ -1071,6 +1093,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
     const messageDiv = document.createElement('div');
     if (msg.recalled) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-recalled`;
+    } else if (_pay) {
+        messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-pay`;
     } else if (isImageOnly) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-image-bubble-none`;
     } else {

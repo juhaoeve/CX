@@ -61,7 +61,13 @@
         if (loaded) return;
         try {
             const data = await localforage.getItem(storageKey());
-            if (Array.isArray(data)) moments = data;
+            if (Array.isArray(data)) {
+                moments = data.map(m => {
+                    if (!m || typeof m !== 'object') return null;
+                    if (!Array.isArray(m.comments)) m.comments = [];
+                    return m;
+                }).filter(Boolean);
+            }
         } catch (e) {
             console.warn('[moments] 读取失败', e);
         }
@@ -118,6 +124,12 @@
             const imgs = (m.images && m.images.length)
                 ? `<div class="mm-item-imgs">${m.images.map(src => `<img src="${esc(src)}" alt="">`).join('')}</div>`
                 : '';
+            const comments = Array.isArray(m.comments) ? m.comments : [];
+            const commentHtml = `
+                <div class="mm-comments">
+                    ${comments.map(c => `<div class="mm-comment"><b>${esc(nameOf(c.author))}</b><span>${esc(c.text)}</span></div>`).join('')}
+                    <button class="mm-comment-add" data-comment="${esc(m.id)}"><i class="fas fa-comment-dots"></i> 留言</button>
+                </div>`;
             return `
             <div class="mm-item" data-id="${esc(m.id)}">
                 <div class="mm-item-head">
@@ -130,6 +142,7 @@
                 </div>
                 ${m.text ? `<div class="mm-item-text">${esc(m.text)}</div>` : ''}
                 ${imgs}
+                ${commentHtml}
             </div>`;
         }).join('');
     }
@@ -216,13 +229,31 @@
         document.getElementById('mm-send').addEventListener('click', publish);
 
         document.getElementById('mm-list').addEventListener('click', async (e) => {
-            const btn = e.target.closest('[data-del]');
-            if (!btn) return;
-            const id = btn.dataset.del;
-            if (!confirm('确定删除这条动态？')) return;
-            moments = moments.filter(m => m.id !== id);
-            await persist();
-            renderList();
+            const delBtn = e.target.closest('[data-del]');
+            if (delBtn) {
+                const id = delBtn.dataset.del;
+                if (!confirm('确定删除这条动态？')) return;
+                moments = moments.filter(m => m.id !== id);
+                await persist();
+                renderList();
+                return;
+            }
+            const cBtn = e.target.closest('[data-comment]');
+            if (cBtn) {
+                const item = moments.find(m => m.id === cBtn.dataset.comment);
+                if (!item) return;
+                const text = (prompt('留言：') || '').trim();
+                if (!text) return;
+                if (!Array.isArray(item.comments)) item.comments = [];
+                item.comments.push({
+                    id: 'c' + Date.now().toString(36),
+                    author: 'me',
+                    text,
+                    time: new Date().toISOString()
+                });
+                await persist();
+                renderList();
+            }
         });
 
         document.addEventListener('keydown', (e) => {
@@ -240,6 +271,7 @@
             author: draftAuthor,
             text,
             images: draftImages.slice(),
+            comments: [],
             time: new Date().toISOString()
         };
         moments.unshift(item);
@@ -254,6 +286,117 @@
 
         await persist();
         showNotification('已发布', 'success', 1600);
+
+        // 我发的动态，TA 有概率过一会儿来留言
+        if (item.author === 'me') schedulePartnerReply(item.id);
+    }
+
+    /* ---------- 梦角自己的动静 ---------- */
+    const TA_POST_FALLBACK = [
+        '今天的光很好。', '刚刚想到你。', '有点累，但还好。', '一个人待了一会儿。',
+        '路过一家店，想起你说过的话。', '夜里好像安静得过分。'
+    ];
+    const TA_REPLY_FALLBACK = [
+        '看见了。', '这张不错。', '嗯，我知道。', '下次叫上我。', '你今天话很多。', '别删，留着。'
+    ];
+
+    let aiStarted = false;
+    let autoPosted = 0;
+    let lastAutoAt = 0;
+    const AI_POST_CD = 25 * 60 * 1000;   // 自动发动态的最小间隔
+    const AI_POST_MAX = 3;               // 一次打开页面最多自动发几条
+
+    function cardLine(maxLen, fallback) {
+        try {
+            if (typeof window.pickCardLine === 'function') {
+                const t = window.pickCardLine(maxLen || 48, fallback);
+                if (t) return t;
+            }
+        } catch (e) { }
+        return fallback[Math.floor(Math.random() * fallback.length)];
+    }
+
+    function taNewId(prefix) {
+        return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    }
+
+    function repaintIfOpen() {
+        const isOpen = sheet && !sheet.classList.contains('mm-hidden');
+        if (isOpen) renderList();
+    }
+
+    async function taPost() {
+        await load();
+        const text = cardLine(52, TA_POST_FALLBACK);
+        if (!text) return;
+        moments.unshift({
+            id: taNewId('m'),
+            author: 'ta',
+            text,
+            images: [],
+            comments: [],
+            time: new Date().toISOString()
+        });
+        autoPosted++;
+        lastAutoAt = Date.now();
+        await persist();
+        repaintIfOpen();
+        try { showNotification(`「${nameOf('ta')}」发了一条朋友圈`, 'success', 2600); } catch (e) { }
+    }
+
+    async function taComment(momentId) {
+        await load();
+        const item = moments.find(m => m.id === momentId);
+        if (!item) return false;
+        if (!Array.isArray(item.comments)) item.comments = [];
+        if (item.comments.some(c => c.author === 'ta')) return false;
+        item.comments.push({
+            id: taNewId('c'),
+            author: 'ta',
+            text: cardLine(44, TA_REPLY_FALLBACK),
+            time: new Date().toISOString()
+        });
+        await persist();
+        repaintIfOpen();
+        try {
+            const brief = String(item.text || '').slice(0, 10);
+            showNotification(`「${nameOf('ta')}」回复了你的朋友圈${brief ? '：' + brief + '…' : ''}`, 'success', 2800);
+        } catch (e) { }
+        return true;
+    }
+
+    function schedulePartnerReply(momentId) {
+        if (Math.random() > 0.78) return;
+        const delay = 4000 + Math.random() * 9000;
+        setTimeout(() => { taComment(momentId).catch(() => { }); }, delay);
+    }
+
+    function aiTick() {
+        // 一、TA 自己发一条
+        if (autoPosted < AI_POST_MAX && Date.now() - lastAutoAt > AI_POST_CD && Math.random() < 0.18) {
+            taPost().catch(() => { });
+            return;
+        }
+        // 二、给我的旧动态补一条留言
+        if (Math.random() < 0.12) {
+            const cand = moments.filter(m => m.author === 'me'
+                && Array.isArray(m.comments) && !m.comments.some(c => c.author === 'ta'))
+                .slice(-4);
+            if (cand.length) {
+                const pick = cand[Math.floor(Math.random() * cand.length)];
+                taComment(pick.id).catch(() => { });
+            }
+        }
+    }
+
+    function startAi() {
+        if (aiStarted) return;
+        aiStarted = true;
+        setInterval(() => {
+            try { aiTick(); } catch (e) { }
+        }, 60000);
+        // 打开页面 90 秒后先给一次机会
+        setTimeout(() => { try { aiTick(); } catch (e) { } }, 90000);
     }
 
     /* ---------- 开关 ---------- */
@@ -265,6 +408,7 @@
         renderThumbs();
         refreshSendState();
         sheet.classList.remove('mm-hidden');
+        startAi();
         setTimeout(() => {
             const input = document.getElementById('mm-input');
             if (input && window.innerWidth > 700) input.focus();
@@ -298,6 +442,9 @@
     window.MomentsFeature = {
         open,
         close,
-        refresh: () => { renderList(); }
+        refresh: () => { renderList(); },
+        taPost,
+        taComment,
+        startAi
     };
 })();

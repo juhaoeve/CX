@@ -1,0 +1,87 @@
+/**
+ * card-pool.js —— 当前会话「字卡库」统一取用
+ *
+ * 音乐弹幕、小说弹幕、朋友圈、游戏气泡都从这里随机抽一句话，
+ * 抽的就是当前梦角自己的字卡库（主字卡 + 所有字卡分组），
+ * 这样 TA 在任何界面说话，语气都是 TA 自己的。
+ */
+(function () {
+    'use strict';
+
+    let cache = null;
+    let cacheAt = 0;
+    const TTL = 4000;   // 4 秒内复用，避免每 5 秒重算一遍
+
+    function pushAll(out, arr) {
+        if (!Array.isArray(arr)) return;
+        for (const x of arr) {
+            if (typeof x === 'string') {
+                const t = x.trim();
+                if (t) out.push(t);
+            } else if (x && typeof x === 'object' && typeof x.text === 'string') {
+                const t = x.text.trim();
+                if (t) out.push(t);
+            }
+        }
+    }
+
+    function collect() {
+        const out = [];
+        try {
+            if (typeof customReplies !== 'undefined') pushAll(out, customReplies);
+        } catch (e) { }
+        try { pushAll(out, window._customReplies); } catch (e) { }
+
+        // 字卡分组：{ name, items: [...] }
+        try {
+            const groups = (typeof customReplyGroups !== 'undefined' && customReplyGroups)
+                || window.customReplyGroups || [];
+            if (Array.isArray(groups)) {
+                groups.forEach(g => { if (g) pushAll(out, g.items); });
+            }
+        } catch (e) { }
+
+        // 去重
+        const seen = new Set();
+        const uniq = [];
+        for (const t of out) {
+            if (seen.has(t)) continue;
+            seen.add(t);
+            uniq.push(t);
+        }
+        return uniq;
+    }
+
+    function pool() {
+        const now = Date.now();
+        if (cache && now - cacheAt < TTL) return cache;
+        cache = collect();
+        cacheAt = now;
+        return cache;
+    }
+
+    /**
+     * 随机取一条字卡
+     * @param {number} maxLen 最长字符数，超出截断（弹幕用 42 左右）
+     * @param {string[]} fallback 字卡库为空时的兜底句子
+     */
+    function pickCardLine(maxLen, fallback) {
+        const list = pool();
+        if (list.length) {
+            const t = list[Math.floor(Math.random() * list.length)];
+            const lim = maxLen || 60;
+            return t.length > lim ? t.slice(0, lim) + '…' : t;
+        }
+        const fb = Array.isArray(fallback) ? fallback : [];
+        if (!fb.length) return '';
+        return fb[Math.floor(Math.random() * fb.length)];
+    }
+
+    window.CardPool = {
+        all: pool,
+        count: () => pool().length,
+        pick: pickCardLine,
+        clearCache: () => { cache = null; cacheAt = 0; }
+    };
+    window.pickCardLine = pickCardLine;
+})();

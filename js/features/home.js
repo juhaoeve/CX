@@ -41,6 +41,11 @@
     let screen = null;
     let dateModal = null;
     let iconModal = null;
+    let bgModal = null;
+    let bg = '';
+    let bgPressTimer = null;
+    let bgPressStart = null;
+    let bgPressFired = false;
     let built = false;
 
     function pad(n) { return String(n).padStart(2, '0'); }
@@ -136,6 +141,176 @@
         });
     }
 
+    /* ---------------- 主页背景 ---------------- */
+    function bgKey() {
+        try {
+            return getStorageKey('homeBg');
+        } catch (e) {
+            return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'homeBg';
+        }
+    }
+
+    function loadBg() {
+        try {
+            const raw = localStorage.getItem(bgKey());
+            bg = (typeof raw === 'string' && raw.indexOf('data:image') === 0) ? raw : '';
+        } catch (e) {
+            bg = '';
+        }
+    }
+
+    function applyBg() {
+        if (!screen) return;
+        if (bg) {
+            screen.style.backgroundImage = `url("${bg}")`;
+            screen.style.backgroundSize = 'cover';
+            screen.style.backgroundPosition = 'center center';
+            screen.style.backgroundRepeat = 'no-repeat';
+            screen.classList.add('hs-has-bg');
+        } else {
+            screen.style.backgroundImage = '';
+            screen.classList.remove('hs-has-bg');
+        }
+    }
+
+    function compressToBg(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxW = 1080;
+                    const scale = Math.min(1, maxW / img.width);
+                    const w = Math.max(1, Math.round(img.width * scale));
+                    const h = Math.max(1, Math.round(img.height * scale));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    try {
+                        resolve(canvas.toDataURL('image/jpeg', 0.8));
+                    } catch (err) {
+                        resolve(e.target.result);
+                    }
+                };
+                img.onerror = () => resolve(e.target.result);
+                img.src = e.target.result;
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function buildBgModal() {
+        if (bgModal) return bgModal;
+        bgModal = document.createElement('div');
+        bgModal.className = 'hs-modal hs-hidden';
+        bgModal.id = 'hs-bg-modal';
+        bgModal.innerHTML = `
+            <div class="hs-modal-card">
+                <div class="hs-modal-title">主页背景</div>
+                <div class="hs-modal-desc">长按主页空白处也能打开这里。图片只存在这台设备的浏览器里。</div>
+                <div class="hs-bg-preview" id="hs-bg-preview"></div>
+                <input type="file" accept="image/*" id="hs-bg-file" style="display:none">
+                <div class="hs-modal-actions">
+                    <button class="hs-btn" id="hs-bg-reset">恢复默认</button>
+                    <button class="hs-btn hs-btn-primary" id="hs-bg-pick">选择图片</button>
+                </div>
+                <button class="hs-icon-cancel" id="hs-bg-cancel">取消</button>
+            </div>`;
+        document.body.appendChild(bgModal);
+
+        bgModal.addEventListener('click', (e) => { if (e.target === bgModal) closeBgModal(); });
+        document.getElementById('hs-bg-cancel').addEventListener('click', closeBgModal);
+
+        document.getElementById('hs-bg-pick').addEventListener('click', () => {
+            const input = document.getElementById('hs-bg-file');
+            input.value = '';
+            input.click();
+        });
+
+        document.getElementById('hs-bg-file').addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            if (!/^image\//.test(file.type)) {
+                showNotification('请选择图片文件', 'warning', 2200);
+                return;
+            }
+            try {
+                const data = await compressToBg(file);
+                try {
+                    localStorage.setItem(bgKey(), data);
+                } catch (err) {
+                    showNotification('图片太大存不下，换张小一点的吧', 'warning', 2600);
+                    return;
+                }
+                bg = data;
+                applyBg();
+                closeBgModal();
+                showNotification('背景换好了', 'success', 1800);
+            } catch (err) {
+                console.warn('[home] 背景处理失败', err);
+                showNotification('这张图片读不出来，换一张试试', 'warning', 2400);
+            }
+        });
+
+        document.getElementById('hs-bg-reset').addEventListener('click', () => {
+            bg = '';
+            try { localStorage.removeItem(bgKey()); } catch (e) { }
+            applyBg();
+            closeBgModal();
+            showNotification('已恢复默认背景', 'success', 1800);
+        });
+
+        return bgModal;
+    }
+
+    function openBgModal() {
+        buildBgModal();
+        const preview = document.getElementById('hs-bg-preview');
+        if (preview) {
+            preview.style.backgroundImage = bg ? `url("${bg}")` : '';
+            preview.classList.toggle('has-img', !!bg);
+            preview.innerHTML = bg ? '' : '<span>当前是默认背景</span>';
+        }
+        const reset = document.getElementById('hs-bg-reset');
+        if (reset) reset.style.opacity = bg ? '1' : '.45';
+        bgModal.classList.remove('hs-hidden');
+    }
+
+    function closeBgModal() {
+        if (bgModal) bgModal.classList.add('hs-hidden');
+    }
+
+    /* ---------------- 头像 ---------------- */
+    function domAvatar(id) {
+        const el = document.getElementById(id);
+        const img = el && el.querySelector('img');
+        return img ? img.src : '';
+    }
+
+    function clickLegacyAvatar(id) {
+        const el = document.getElementById(id);
+        if (el && typeof el.click === 'function') {
+            el.click();
+        } else {
+            showNotification('头像入口还没准备好', 'warning', 2200);
+        }
+    }
+
+    function watchAvatars() {
+        ['partner-avatar', 'my-avatar'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el || el.dataset.hsWatched === '1') return;
+            el.dataset.hsWatched = '1';
+            try {
+                const ob = new MutationObserver(() => { try { renderHero(); } catch (e) { } });
+                ob.observe(el, { childList: true, subtree: true, attributes: true });
+            } catch (e) { }
+        });
+    }
+
     function todayStr() {
         const d = new Date();
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -193,7 +368,7 @@
                 </div>
 
                 <div class="hs-grid" id="hs-grid"></div>
-                <div class="hs-grid-tip">长按图标可以换一张图</div>
+                <div class="hs-grid-tip">长按图标换图 · 长按空白处换背景 · 点头像换头像</div>
 
                 <div class="hs-quote" id="hs-quote"></div>
             </div>`;
@@ -221,8 +396,8 @@
     }
 
     function renderHero() {
-        const meAvatar = settings.myAvatar || '';
-        const taAvatar = settings.partnerAvatar || '';
+        const meAvatar = domAvatar('my-avatar') || settings.myAvatar || '';
+        const taAvatar = domAvatar('partner-avatar') || settings.partnerAvatar || '';
 
         const meBox = document.getElementById('hs-avatar-me');
         const taBox = document.getElementById('hs-avatar-ta');
@@ -508,10 +683,58 @@
         const daysBtn = document.getElementById('hs-days-btn');
         if (daysBtn) daysBtn.addEventListener('click', openDateModal);
 
+        // 头像：点一下走原来的头像上传弹窗
+        const meBox = document.getElementById('hs-avatar-me');
+        const taBox = document.getElementById('hs-avatar-ta');
+        if (meBox) {
+            meBox.title = '点击更换我的头像';
+            meBox.classList.add('hs-avatar-clickable');
+            meBox.addEventListener('click', () => clickLegacyAvatar('my-avatar'));
+        }
+        if (taBox) {
+            taBox.title = '点击更换梦角的头像';
+            taBox.classList.add('hs-avatar-clickable');
+            taBox.addEventListener('click', () => clickLegacyAvatar('partner-avatar'));
+        }
+        watchAvatars();
+
+        // 长按主页空白处 / 右键 → 换背景
+        screen.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button, input, .hs-modal, .hs-app, .hs-avatar, .hs-days')) return;
+            if (bgPressTimer) clearTimeout(bgPressTimer);
+            bgPressStart = { x: e.clientX, y: e.clientY };
+            bgPressFired = false;
+            bgPressTimer = setTimeout(() => {
+                bgPressFired = true;
+                openBgModal();
+            }, 600);
+        });
+        screen.addEventListener('pointermove', (e) => {
+            if (!bgPressStart) return;
+            if (Math.abs(e.clientX - bgPressStart.x) > 12 || Math.abs(e.clientY - bgPressStart.y) > 12) {
+                if (bgPressTimer) clearTimeout(bgPressTimer);
+                bgPressTimer = null;
+                bgPressStart = null;
+            }
+        });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
+            screen.addEventListener(ev, () => {
+                if (bgPressTimer) clearTimeout(bgPressTimer);
+                bgPressTimer = null;
+                bgPressStart = null;
+            });
+        });
+        screen.addEventListener('contextmenu', (e) => {
+            if (e.target.closest('button, input, .hs-app, .hs-avatar, .hs-days')) return;
+            e.preventDefault();
+            openBgModal();
+        });
+
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
                 closeDateModal();
                 closeIconModal();
+                closeBgModal();
             }
         });
 
@@ -536,8 +759,11 @@
     function show() {
         if (!screen) return;
         loadIcons();
+        loadBg();
+        applyBg();
         renderGrid();
         renderHero();
+        watchAvatars();
         tickClock();
         screen.classList.remove('hs-hidden');
     }
@@ -550,8 +776,11 @@
     async function initHomeScreen() {
         await loadDate();
         loadIcons();
+        loadBg();
         build();
+        applyBg();
         renderHero();
+        watchAvatars();
         tickClock();
         setInterval(tickClock, 30000);
 
@@ -571,8 +800,11 @@
             togetherDate = '';
             await loadDate();
             loadIcons();
+            loadBg();
+            applyBg();
             renderGrid();
             renderHero();
+            watchAvatars();
             tickClock();
         },
         bindHeaderButton: ensureHeaderButton

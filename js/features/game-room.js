@@ -2,7 +2,7 @@
  * game-room.js —— 游戏（和梦角一起玩）
  *
  * 结构：
- *   大厅 —— 三个独立入口：五子棋 / 井字棋 / 你画我猜
+ *   大厅 —— 三个独立入口：五子棋 / 井字棋 / 一起画画
  *   选人 —— 点任意游戏后，先选这次要一起玩的梦角（取聊天列表里的角色）
  *   牌桌 —— 具体游戏，顶栏返回键回到大厅
  *
@@ -23,7 +23,7 @@
     const GAMES = {
         gomoku: { name: '五子棋', icon: 'fa-th', desc: '十五路棋盘，先连成五子的人赢' },
         ttt: { name: '井字棋', icon: 'fa-hashtag', desc: '三格连线，一局只要几步' },
-        draw: { name: '你画我猜', icon: 'fa-paint-brush', desc: '你画，TA 猜，三轮定胜负' }
+        draw: { name: '一起画画', icon: 'fa-palette', desc: '一块画布，一人轮着添几笔' }
     };
 
     /* ============================================================
@@ -44,9 +44,14 @@
     }
 
     function pickLibLine(fallbackList, chance) {
+        const p = (chance == null ? 0.5 : chance);
         try {
+            if (typeof window.pickCardLine === 'function' && Math.random() < p) {
+                const t = window.pickCardLine(40, null);
+                if (t) return t;
+            }
             if (typeof customReplies !== 'undefined' && Array.isArray(customReplies) && customReplies.length) {
-                if (Math.random() < (chance == null ? 0.5 : chance)) {
+                if (Math.random() < p) {
                     const pool = customReplies.filter(x => typeof x === 'string' && x.trim());
                     if (pool.length) return pool[Math.floor(Math.random() * pool.length)].slice(0, 40);
                 }
@@ -118,17 +123,17 @@
                     </div>
                 </div>
 
-                <!-- 你画我猜 -->
+                <!-- 一起画画 -->
                 <div class="gm-view gm-body" id="gm-view-draw" style="display:none;">
                     <div class="gm-opp" id="dr-opp"></div>
-                    <div class="gm-status" id="gm-draw-status">请画：<b>——</b></div>
+                    <div class="gm-status" id="gm-draw-status">轮到你画 · 第 1 轮</div>
                     <div class="gm-canvas-wrap" id="gm-canvas-wrap">
                         <canvas id="gm-canvas"></canvas>
                     </div>
                     <div class="gm-draw-tools">
-                        <button class="gm-tool" id="gm-undo">清空</button>
+                        <button class="gm-tool" id="gm-clear">清空</button>
                         <button class="gm-tool" id="gm-size">细笔</button>
-                        <button class="rs-go" id="gm-done">画好了</button>
+                        <button class="rs-go" id="gm-done">我画好了</button>
                     </div>
                     <div class="gm-talks" id="gm-talks"></div>
                 </div>
@@ -269,7 +274,7 @@
         renderOpponent();
         if (game === 'gomoku') { resetGomoku(); showView('gomoku'); }
         else if (game === 'ttt') { resetTtt(); showView('ttt'); }
-        else if (game === 'draw') { showView('draw'); newRound(); }
+        else if (game === 'draw') { showView('draw'); startArt(); }
     }
 
     function renderOpponent() {
@@ -581,18 +586,149 @@
     }
 
     /* ============================================================
-       三、你画我猜
+       三、一起画画
+       一块画布：我画完一轮，TA 自己添几笔（画什么它自己决定），轮着来
        ============================================================ */
-    const WORDS = ['苹果', '太阳', '月亮', '小猫', '雨伞', '蛋糕', '星星', '眼镜', '气球', '大树',
-        '小鱼', '房子', '帽子', '香蕉', '汽车', '花朵', '笑脸', '铅笔', '云朵', '山'];
-
     let canvas = null;
     let ctx = null;
     let drawing = false;
     let brush = 3;
-    let curWord = '';
-    let drawRoundDone = false;
     let strokeCount = 0;
+    let artTurn = 'me';       // 'me' | 'ta'
+    let artRound = 1;
+    let artBusy = false;      // TA 正在画
+    let artAnim = null;       // 用于中途取消
+
+    /* ---------- 图案生成（0~1 归一化坐标，全部在 0.5 附近） ---------- */
+    function sample(fn, n, t0, t1) {
+        const pts = [];
+        for (let i = 0; i <= n; i++) {
+            pts.push(fn(t0 + (t1 - t0) * (i / n)));
+        }
+        return pts;
+    }
+
+    function shapeHeart() {
+        return [sample(t => {
+            const x = 16 * Math.pow(Math.sin(t), 3);
+            const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+            return [0.5 + x / 36, 0.5 + y / 36];
+        }, 60, 0, Math.PI * 2)];
+    }
+
+    function shapeStar() {
+        const pts = [];
+        for (let i = 0; i <= 10; i++) {
+            const a = -Math.PI / 2 + i * Math.PI / 5;
+            const r = i % 2 === 0 ? 0.42 : 0.18;
+            pts.push([0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]);
+        }
+        return [pts];
+    }
+
+    function shapeFlower() {
+        return [sample(t => {
+            const r = 0.34 * Math.cos(5 * t) + 0.12;
+            return [0.5 + r * Math.cos(t), 0.5 + r * Math.sin(t)];
+        }, 90, 0, Math.PI * 2)];
+    }
+
+    function shapeSun() {
+        const paths = [sample(t => [0.5 + 0.2 * Math.cos(t), 0.5 + 0.2 * Math.sin(t)], 40, 0, Math.PI * 2)];
+        for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4;
+            paths.push([
+                [0.5 + 0.28 * Math.cos(a), 0.5 + 0.28 * Math.sin(a)],
+                [0.5 + 0.42 * Math.cos(a), 0.5 + 0.42 * Math.sin(a)]
+            ]);
+        }
+        return paths;
+    }
+
+    function shapeSmiley() {
+        const paths = [sample(t => [0.5 + 0.32 * Math.cos(t), 0.5 + 0.32 * Math.sin(t)], 44, 0, Math.PI * 2)];
+        paths.push([[0.39, 0.4], [0.4, 0.45]]);
+        paths.push([[0.61, 0.4], [0.6, 0.45]]);
+        paths.push(sample(t => [0.5 + 0.16 * Math.cos(t), 0.52 + 0.14 * Math.sin(t)], 14, 0.4, Math.PI - 0.4));
+        return paths;
+    }
+
+    function shapeWave() {
+        return [sample(t => [0.12 + 0.76 * (t / (Math.PI * 4)), 0.5 + 0.13 * Math.sin(t)], 60, 0, Math.PI * 4)];
+    }
+
+    function shapeHouse() {
+        return [
+            [[0.3, 0.55], [0.3, 0.82], [0.7, 0.82], [0.7, 0.55], [0.3, 0.55]],
+            [[0.24, 0.57], [0.5, 0.3], [0.76, 0.57]],
+            [[0.46, 0.82], [0.46, 0.66], [0.56, 0.66], [0.56, 0.82]]
+        ];
+    }
+
+    function shapeCat() {
+        const paths = [sample(t => [0.5 + 0.26 * Math.cos(t), 0.55 + 0.24 * Math.sin(t)], 40, 0, Math.PI * 2)];
+        paths.push([[0.31, 0.42], [0.33, 0.22], [0.46, 0.35]]);
+        paths.push([[0.69, 0.42], [0.67, 0.22], [0.54, 0.35]]);
+        paths.push([[0.4, 0.5], [0.42, 0.51]]);
+        paths.push([[0.6, 0.5], [0.58, 0.51]]);
+        paths.push([[0.5, 0.58], [0.5, 0.63]]);
+        paths.push([[0.5, 0.63], [0.44, 0.67]]);
+        paths.push([[0.5, 0.63], [0.56, 0.67]]);
+        [-0.03, 0.02].forEach(dy => {
+            paths.push([[0.24, 0.6 + dy], [0.36, 0.62 + dy]]);
+            paths.push([[0.76, 0.6 + dy], [0.64, 0.62 + dy]]);
+        });
+        return paths;
+    }
+
+    function shapeTree() {
+        return [
+            [[0.5, 0.82], [0.5, 0.55]],
+            [[0.5, 0.67], [0.4, 0.58]],
+            [[0.5, 0.62], [0.6, 0.54]],
+            sample(t => [0.5 + 0.24 * Math.cos(t), 0.4 + 0.22 * Math.sin(t)], 40, 0, Math.PI * 2)
+        ];
+    }
+
+    function shapeSpiral() {
+        return [sample(t => {
+            const r = 0.03 + 0.3 * (t / (Math.PI * 4));
+            return [0.5 + r * Math.cos(t), 0.5 + r * Math.sin(t)];
+        }, 80, 0, Math.PI * 4)];
+    }
+
+    function shapeCloud() {
+        return [[0.38, 0.56, 0.13], [0.52, 0.48, 0.17], [0.66, 0.56, 0.13]]
+            .map(([x, y, r]) => sample(t => [x + r * Math.cos(t), y + r * Math.sin(t)], 26, 0, Math.PI * 2));
+    }
+
+    const SHAPES = [
+        { name: '心', make: shapeHeart },
+        { name: '星星', make: shapeStar },
+        { name: '花', make: shapeFlower },
+        { name: '太阳', make: shapeSun },
+        { name: '笑脸', make: shapeSmiley },
+        { name: '波浪', make: shapeWave },
+        { name: '房子', make: shapeHouse },
+        { name: '猫脸', make: shapeCat },
+        { name: '树', make: shapeTree },
+        { name: '螺旋', make: shapeSpiral },
+        { name: '云', make: shapeCloud }
+    ];
+
+    function cssVar(name, dflt) {
+        const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        return v || dflt;
+    }
+
+    function myInk() { return cssVar('--accent-color', '#b08d6e'); }
+    function taInk() { return cssVar('--partner-ink', '#7f8fa6'); }
+
+    function pxScale() {
+        if (!canvas) return 1;
+        const w = canvas.getBoundingClientRect().width || 320;
+        return canvas.width / w;
+    }
 
     function initDraw() {
         canvas = document.getElementById('gm-canvas');
@@ -609,19 +745,21 @@
         };
 
         canvas.addEventListener('pointerdown', (e) => {
-            if (drawRoundDone) return;
+            if (artTurn !== 'me' || artBusy) return;
             drawing = true;
             strokeCount++;
             try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
             const p = pos(e);
+            ctx.strokeStyle = myInk();
+            ctx.lineWidth = Math.max(1.2, brush * pxScale());
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
         });
         canvas.addEventListener('pointermove', (e) => {
-            if (!drawing) return;
+            if (!drawing || artTurn !== 'me' || artBusy) return;
             const p = pos(e);
-            ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#b08d6e';
-            ctx.lineWidth = brush * (canvas.width / (canvas.getBoundingClientRect().width || 320));
+            ctx.strokeStyle = myInk();
+            ctx.lineWidth = Math.max(1.2, brush * pxScale());
             ctx.lineTo(p.x, p.y);
             ctx.stroke();
         });
@@ -630,14 +768,12 @@
         canvas.addEventListener('pointerleave', stop);
         canvas.addEventListener('pointercancel', stop);
 
-        document.getElementById('gm-undo').addEventListener('click', clearCanvas);
+        document.getElementById('gm-clear').addEventListener('click', clearAll);
         document.getElementById('gm-size').addEventListener('click', (e) => {
             brush = brush === 3 ? 7 : 3;
             e.currentTarget.textContent = brush === 3 ? '细笔' : '粗笔';
         });
-        document.getElementById('gm-done').addEventListener('click', guessRound);
-
-        newRound();
+        document.getElementById('gm-done').addEventListener('click', endMyTurn);
     }
 
     function sizeCanvas() {
@@ -661,58 +797,121 @@
         strokeCount = 0;
     }
 
-    function newRound() {
-        curWord = WORDS[Math.floor(Math.random() * WORDS.length)];
-        drawRoundDone = false;
-        clearCanvas();
-        sizeCanvas();
-        document.getElementById('gm-draw-status').innerHTML = `请画：<b>${esc(curWord)}</b>`;
-        document.getElementById('gm-talks').innerHTML =
-            `<div class="gm-bubble gm-bubble-ta">画吧，我看着。</div>`;
-        document.getElementById('gm-done').disabled = false;
+    function cancelAnim() {
+        if (artAnim) { try { artAnim(); } catch (e) { } artAnim = null; }
     }
 
-    function guessRound() {
-        if (drawRoundDone) return;
-        if (strokeCount < 2) {
-            showNotification('多画几笔，我还看不出是什么', 'warning', 2000);
+    function clearAll() {
+        cancelAnim();
+        clearCanvas();
+        artBusy = false;
+        artTurn = 'me';
+        updateArtStatus();
+    }
+
+    function updateArtStatus() {
+        const st = document.getElementById('gm-draw-status');
+        if (st) {
+            st.innerHTML = artTurn === 'me'
+                ? `轮到你画 · 第 ${artRound} 轮`
+                : `<b>${esc(taName())}</b> 正在画 · 第 ${artRound} 轮`;
+        }
+        const done = document.getElementById('gm-done');
+        if (done) done.disabled = artBusy;
+    }
+
+    function pushBubble(text) {
+        const talks = document.getElementById('gm-talks');
+        if (!talks || !text) return;
+        const div = document.createElement('div');
+        div.className = 'gm-bubble gm-bubble-ta';
+        div.textContent = text;
+        talks.appendChild(div);
+        talks.scrollTop = talks.scrollHeight;
+    }
+
+    function startArt() {
+        cancelAnim();
+        artRound = 1;
+        artTurn = 'me';
+        artBusy = false;
+        clearCanvas();
+        sizeCanvas();
+        updateArtStatus();
+        const talks = document.getElementById('gm-talks');
+        if (talks) talks.innerHTML = `<div class="gm-bubble gm-bubble-ta">一起画吧，我先看着你。</div>`;
+    }
+
+    function endMyTurn() {
+        if (artTurn !== 'me' || artBusy) return;
+        if (strokeCount < 1) {
+            showNotification('先添几笔，再交给 TA', 'warning', 2000);
             return;
         }
-        drawRoundDone = true;
-        document.getElementById('gm-done').disabled = true;
+        artTurn = 'ta';
+        artBusy = true;
+        updateArtStatus();
+        setTimeout(() => { if (artTurn === 'ta' && artBusy) partnerDraw(); }, 420 + Math.random() * 380);
+    }
 
-        const talks = document.getElementById('gm-talks');
-        const others = WORDS.filter(w => w !== curWord);
-        const wrong1 = others[Math.floor(Math.random() * others.length)];
-        const rest = others.filter(w => w !== wrong1);
-        const wrong2 = rest[Math.floor(Math.random() * rest.length)];
+    function partnerDraw() {
+        if (!ctx || !canvas) return;
+        const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+        const paths = shape.make();
+        const w = canvas.width, h = canvas.height;
+        const size = Math.min(w, h) * (0.56 + Math.random() * 0.2);
+        const cx = w * (0.34 + Math.random() * 0.32);
+        const cy = h * (0.36 + Math.random() * 0.26);
 
-        const push = (who, text) => {
-            const div = document.createElement('div');
-            div.className = 'gm-bubble gm-bubble-' + who;
-            div.textContent = text;
-            talks.appendChild(div);
-            talks.scrollTop = talks.scrollHeight;
-        };
+        const seq = [];
+        paths.forEach(path => {
+            path.forEach((pt, i) => {
+                seq.push({
+                    x: cx + (pt[0] - 0.5) * size,
+                    y: cy + (pt[1] - 0.5) * size,
+                    brk: i === 0
+                });
+            });
+        });
+        if (!seq.length) { finishPartner(''); return; }
 
-        const steps = [
-            { t: 500, fn: () => push('ta', '是……' + wrong1 + '？') },
-            { t: 1500, fn: () => push('ta', '不对，那是不是' + wrong2 + '？') },
-            { t: 2600, fn: () => push('ta', '啊，是' + curWord + '吧！') },
-            {
-                t: 3300, fn: () => {
-                    push('ta', pickLibLine(['你画得很像。', '线条歪歪的，但我看出来了。', '下一张我要猜得更快。'], 0.4));
-                    const btn = document.createElement('button');
-                    btn.className = 'rs-go';
-                    btn.textContent = '再来一张';
-                    btn.style.margin = '8px 0';
-                    btn.addEventListener('click', newRound);
-                    talks.appendChild(btn);
-                    talks.scrollTop = talks.scrollHeight;
-                }
+        if (Math.random() < 0.5) pushBubble(pickLibLine(['我加几笔。', '轮到我了。', '看着，我画给你。'], 0.35));
+
+        ctx.strokeStyle = taInk();
+        ctx.lineWidth = Math.max(1.4, 2.2 * pxScale());
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        let i = 0;
+        let raf = 0;
+        const dur = 1700 + Math.random() * 1600 + seq.length * 2;
+        const t0 = performance.now();
+        const frame = (now) => {
+            const p = Math.min(1, (now - t0) / dur);
+            const target = Math.floor(p * seq.length);
+            while (i < target) {
+                const it = seq[i];
+                if (it.brk) { ctx.beginPath(); ctx.moveTo(it.x, it.y); }
+                else { ctx.lineTo(it.x, it.y); ctx.stroke(); }
+                i++;
             }
-        ];
-        steps.forEach(s => setTimeout(s.fn, s.t));
+            if (p < 1) raf = requestAnimationFrame(frame);
+            else { artAnim = null; finishPartner(shape.name); }
+        };
+        artAnim = () => cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(frame);
+    }
+
+    function finishPartner(shapeName) {
+        artBusy = false;
+        artTurn = 'me';
+        artRound++;
+        updateArtStatus();
+        if (shapeName) {
+            pushBubble(pickLibLine([`我画了个${shapeName}。`, `看，${shapeName}。`, `${shapeName}，像不像？`], 0.45));
+        } else {
+            pushBubble(pickLibLine(['轮到你了。'], 0.3));
+        }
     }
 
     /* ============================================================

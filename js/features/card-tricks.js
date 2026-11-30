@@ -67,6 +67,19 @@
     }
 
     /* ---------------- 一、撤回 ---------------- */
+    /* ---------------- 撤回后的「看原文」 ---------------- */
+    function buildRecalledHTML(who, origin) {
+        const text = origin == null ? '' : String(origin);
+        const has = text.trim() !== '';
+        return `<div class="msg-recalled" data-origin="${esc(has ? text : '')}">`
+            + `<span class="msg-recalled-line">「${esc(who)}」撤回了一条消息</span>`
+            + (has
+                ? `<em class="msg-recalled-tip">点一下看看撤回了什么</em>`
+                + `<span class="msg-recalled-origin">${esc(text)}</span>`
+                : '')
+            + `</div>`;
+    }
+
     function recall(id) {
         const msg = findMsg(id);
         if (!msg || msg.sender === 'user' || msg.recalled) return false;
@@ -79,7 +92,7 @@
             const bubble = w.querySelector('.message');
             if (bubble) {
                 bubble.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-recalled`;
-                bubble.innerHTML = `<div class="msg-recalled">「${esc(speakNameOf(msg))}」撤回了一条消息</div>`;
+                bubble.innerHTML = buildRecalledHTML(speakNameOf(msg), msg.text || '');
             }
             w.querySelectorAll('.reply-btn, .favorite-action-btn').forEach(b => b.remove());
         }
@@ -172,6 +185,14 @@
     function start() {
         if (started) return;
         started = true;
+
+        // 点一下撤回行 → 展开 / 收起撤回的内容
+        document.addEventListener('click', (e) => {
+            const row = e.target && e.target.closest ? e.target.closest('.msg-recalled') : null;
+            if (!row || !row.dataset.origin) return;
+            row.classList.toggle('open');
+        }, true);
+
         const obs = new MutationObserver(records => {
             for (const rec of records) {
                 rec.addedNodes.forEach(node => {
@@ -204,6 +225,8 @@
         steal,
         favorite,
         maybeTrick,
+        buildRecalledHTML,
         cfg: CFG
     };
+    window.buildRecalledHTML = buildRecalledHTML;
 })();

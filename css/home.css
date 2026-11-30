@@ -336,7 +336,76 @@
     opacity: .8;
     line-height: 1.6;
     padding: 1px 2px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
 }
+
+.msg-recalled-tip {
+    font-size: 9px;
+    font-style: normal;
+    letter-spacing: .6px;
+    opacity: .55;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+
+.msg-recalled-origin {
+    display: none;
+    font-size: 11.5px;
+    font-style: normal;
+    line-height: 1.7;
+    padding: 4px 8px;
+    margin-top: 2px;
+    border-radius: 8px;
+    background: rgba(var(--accent-color-rgb), 0.07);
+    color: var(--text-primary);
+    opacity: .9;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.msg-recalled.open .msg-recalled-origin { display: block; }
+.msg-recalled.open .msg-recalled-tip { display: none; }
+.msg-recalled.open .msg-recalled-line { opacity: .5; }
+
+/* 朋友圈留言 */
+.mm-comments {
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px dashed rgba(var(--accent-color-rgb), 0.18);
+}
+
+.mm-comment {
+    display: flex;
+    gap: 5px;
+    font-size: 11.5px;
+    line-height: 1.75;
+    color: var(--text-primary);
+}
+
+.mm-comment b {
+    font-weight: 600;
+    opacity: .7;
+    flex: 0 0 auto;
+}
+
+.mm-comment span { flex: 1; }
+
+.mm-comment-add {
+    margin-top: 3px;
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    font-size: 10.5px;
+    letter-spacing: .4px;
+    color: var(--text-secondary);
+    opacity: .55;
+    cursor: pointer;
+}
+
+.mm-comment-add:hover { opacity: .9; }
 
 /* ---------------- 底部寄语 ---------------- */
 .hs-quote {
@@ -1122,7 +1191,8 @@
    ============================================================ */
 #music-sheet,
 #novel-sheet,
-#game-sheet {
+#game-sheet,
+#wallet-sheet {
     position: fixed;
     inset: 0;
     z-index: 2000;
@@ -1137,7 +1207,8 @@
 
 #music-sheet.rs-hidden,
 #novel-sheet.rs-hidden,
-#game-sheet.rs-hidden {
+#game-sheet.rs-hidden,
+#wallet-sheet.rs-hidden {
     opacity: 0;
     pointer-events: none;
 }
@@ -1992,4 +2063,275 @@
     background: rgba(var(--accent-color-rgb), 0.88);
     color: #fff;
     border-top-right-radius: 4px;
+}
+
+/* ================= 主页：背景 / 头像 ================= */
+#home-screen.hs-has-bg::before { display: none; }
+
+#home-screen.hs-has-bg::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: rgba(252, 250, 247, 0.26);
+}
+
+html[data-theme="dark"] #home-screen.hs-has-bg::after {
+    background: rgba(18, 16, 14, 0.42);
+}
+
+.hs-avatar-clickable { cursor: pointer; }
+.hs-avatar-clickable:active { transform: scale(0.96); }
+
+.hs-bg-preview {
+    width: 100%;
+    height: 132px;
+    border-radius: 14px;
+    margin: 12px 0 4px;
+    background-color: rgba(var(--accent-color-rgb), 0.08);
+    background-size: cover;
+    background-position: center;
+    border: 1px dashed rgba(var(--accent-color-rgb), 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10.5px;
+    letter-spacing: 1px;
+    color: var(--text-secondary);
+}
+
+.hs-bg-preview.has-img { border-style: solid; }
+
+/* ================= 聊天：转账 / 红包 ================= */
+.message-pay { background: none !important; border: none !important; box-shadow: none !important; padding: 0 !important; }
+
+.pay-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 168px;
+    max-width: 220px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #f7b56a, #ef8f4e);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(216, 137, 74, 0.28);
+}
+
+.pay-card.pay-rp {
+    background: linear-gradient(135deg, #f26d6d, #d94a4a);
+    box-shadow: 0 4px 14px rgba(200, 70, 70, 0.26);
+}
+
+.pay-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+
+.pay-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.pay-body b { font-size: 14px; letter-spacing: .4px; }
+.pay-body em { font-size: 10.5px; font-style: normal; opacity: .86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pay-tag {
+    font-size: 9px;
+    letter-spacing: 1px;
+    opacity: .72;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 8px;
+    padding: 2px 5px;
+    flex-shrink: 0;
+}
+
+/* 钱包弹层 */
+.wx-tabs {
+    display: flex;
+    gap: 8px;
+    margin: 4px 0 14px;
+}
+
+.wx-tab {
+    flex: 1;
+    padding: 9px 0;
+    border-radius: 12px;
+    border: 1px solid rgba(var(--accent-color-rgb), 0.22);
+    background: none;
+    color: var(--text-secondary);
+    font-size: 12px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all .2s;
+}
+
+.wx-tab.active {
+    background: rgba(var(--accent-color-rgb), 0.14);
+    border-color: rgba(var(--accent-color-rgb), 0.45);
+    color: var(--accent-color);
+    font-weight: 600;
+}
+
+.wx-amount-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 8px 4px 14px;
+    border-bottom: 1px solid rgba(var(--accent-color-rgb), 0.18);
+    margin-bottom: 14px;
+}
+
+.wx-yen { font-size: 20px; color: var(--accent-color); }
+
+.wx-amount {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: none;
+    font-size: 30px;
+    font-weight: 300;
+    letter-spacing: 1px;
+    color: var(--text-primary);
+    font-family: inherit;
+}
+
+.wx-quick {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0 16px;
+    flex-wrap: wrap;
+}
+
+.wx-quick-btn {
+    flex: 1;
+    min-width: 62px;
+    padding: 7px 0;
+    border-radius: 10px;
+    border: 1px dashed rgba(var(--accent-color-rgb), 0.3);
+    background: none;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    cursor: pointer;
+}
+
+.wx-quick-btn:hover { color: var(--accent-color); border-color: rgba(var(--accent-color-rgb), 0.6); }
+
+.wx-send { width: 100%; justify-content: center; }
+/* ============================================================
+   钱包弹层内部排版修正（.rs-input 默认 flex:1，会撑满面板）
+   ============================================================ */
+#wallet-sheet .rs-panel {
+    overflow-y: auto;
+    padding-bottom: 14px;
+}
+
+#wallet-sheet .wx-tabs,
+#wallet-sheet .wx-amount-row,
+#wallet-sheet #wx-memo,
+#wallet-sheet .wx-quick,
+#wallet-sheet .wx-send,
+#wallet-sheet .rs-hint {
+    flex: 0 0 auto;
+}
+
+#wallet-sheet .wx-tabs {
+    margin-left: 18px;
+    margin-right: 18px;
+    margin-top: 4px;
+}
+
+#wallet-sheet .wx-amount-row {
+    margin-left: 22px;
+    margin-right: 18px;
+}
+
+#wallet-sheet #wx-memo {
+    height: 40px;
+    padding: 0 13px;
+    margin: 0 18px;
+    border-radius: 12px;
+}
+
+#wallet-sheet .wx-quick {
+    margin-left: 18px;
+    margin-right: 18px;
+}
+
+#wallet-sheet .wx-send {
+    width: calc(100% - 36px);
+    margin: 0 18px;
+    justify-content: center;
+}
+
+#wallet-sheet .rs-hint {
+    margin: 2px 18px 0;
+    text-align: center;
+}
+
+/* 金额输入框默认 min-width 会把面板撑宽，导致整层左移 */
+#wallet-sheet .wx-amount-row { overflow: hidden; }
+
+#wallet-sheet .wx-amount {
+    min-width: 0;
+    width: 100%;
+}
+
+#wallet-sheet.rs-hidden { visibility: hidden; }
+
+/* ============================================================
+   窄屏输入条：加了钱包按钮后输入框被挤没了，整体收紧一点
+   ============================================================ */
+@media (max-width: 520px) {
+    .input-area {
+        gap: 6px;
+        padding: 10px 10px;
+    }
+
+    .input-area .input-btn {
+        width: 34px;
+        height: 34px;
+        font-size: 13px;
+    }
+
+    .input-area .message-input {
+        padding: 10px 12px;
+        min-height: 40px;
+        min-width: 0;
+    }
+}
+
+@media (max-width: 520px) {
+    .input-area {
+        gap: 4px;
+        padding: 10px 8px;
+    }
+
+    .input-area .input-btn {
+        width: 30px;
+        height: 30px;
+        font-size: 12.5px;
+    }
+
+    .input-area .message-input {
+        padding: 9px 11px;
+        min-height: 38px;
+        font-size: 13.5px;
+    }
+}
+
+/* 金额框不要数字调节箭头 */
+#wallet-sheet .wx-amount::-webkit-outer-spin-button,
+#wallet-sheet .wx-amount::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+#wallet-sheet .wx-amount {
+    -moz-appearance: textfield;
+    appearance: textfield;
 }

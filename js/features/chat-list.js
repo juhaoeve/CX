@@ -199,8 +199,18 @@
             if (typeof saveData === 'function') {
                 try { await saveData(); } catch (e) { console.warn('[chatlist] 保存当前会话失败', e); }
             }
+            // 取消还在排队中的节流保存，否则旧会话的数据可能在切换后写进新会话
+            try {
+                if (typeof saveTimeout !== 'undefined' && saveTimeout) {
+                    clearTimeout(saveTimeout);
+                    saveTimeout = null;
+                }
+            } catch (e) { }
 
             SESSION_ID = id;
+            // 从这里到 loadData 跑完，内存里还是上一个会话的数据，
+            // 用锁挡住期间任何自动保存，否则会把旧角色写进新会话。
+            window.__sessionLock = true;
             try { history.replaceState(null, '', '#' + id); } catch (e) { window.location.hash = id; }
             try { await localforage.setItem(PFX() + 'lastSessionId', id); } catch (e) { }
 
@@ -229,8 +239,10 @@
             if (typeof window.HomeScreen === 'object' && typeof window.HomeScreen.refreshSession === 'function') {
                 await window.HomeScreen.refreshSession();
             }
+            window.__sessionLock = false;
             return true;
         } catch (e) {
+            window.__sessionLock = false;
             console.error('[chatlist] 无刷新切换失败，退回整页重载', e);
             window.location.hash = id;
             window.location.reload();
@@ -277,6 +289,7 @@
         // 建完直接切过去，不刷新页面
         hide();
         await softSwitch(id);
+        await refresh();
         if (typeof window.showNotification === 'function') {
             window.showNotification(`「${name}」已建好`, 'success', 2000);
         }

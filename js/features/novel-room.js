@@ -178,14 +178,11 @@
 
     /* ---------- 弹幕 ---------- */
     function pickLine() {
-        try {
-            if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) {
-                const pool = customReplies.filter(x => typeof x === 'string' && x.trim());
-                if (pool.length && Math.random() < 0.55) {
-                    return pool[Math.floor(Math.random() * pool.length)].slice(0, 42);
-                }
-            }
-        } catch (e) { }
+        // 优先从当前梦角自己的字卡库里抽（主字卡 + 分组），库空才用兜底句子
+        if (typeof window.pickCardLine === 'function') {
+            const t = window.pickCardLine(42, FALLBACK_LINES);
+            if (t) return t;
+        }
         return FALLBACK_LINES[Math.floor(Math.random() * FALLBACK_LINES.length)];
     }
 
