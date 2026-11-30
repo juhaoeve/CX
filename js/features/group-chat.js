@@ -32,9 +32,16 @@ window.switchStatsTab = function(tab) {
     }
 };
 
+function groupSettingsKey() {
+    try {
+        if (typeof SESSION_ID !== 'undefined' && SESSION_ID) return 'groupChatSettings_' + SESSION_ID;
+    } catch (e) { }
+    return 'groupChatSettings';
+}
+
 var groupChatSettings = (function() {
     try {
-        var saved = JSON.parse(localStorage.getItem('groupChatSettings') || 'null');
+        var saved = JSON.parse(localStorage.getItem(groupSettingsKey()) || 'null');
         if (!saved) return { enabled: false, showAvatar: true, showName: true, members: [] };
         if (!saved.members) saved.members = [];
         return saved;
@@ -68,7 +75,7 @@ function saveGroupChatSettings() {
         })
     };
     try {
-        localStorage.setItem('groupChatSettings', JSON.stringify(toSave));
+        localStorage.setItem(groupSettingsKey(), JSON.stringify(toSave));
     } catch(e) {
         console.warn('groupChatSettings localStorage保存失败:', e);
     }
@@ -81,6 +88,42 @@ function saveGroupChatSettings() {
         });
     }
 }
+
+/**
+ * 会话初始化完成后，按当前会话重新装载群聊设置。
+ * 这样「群聊」只属于打开它的那个角色页面，不会串到别的会话。
+ */
+window.__reloadGroupChatForSession = function() {
+    try {
+        var raw = localStorage.getItem(groupSettingsKey());
+        // 旧版本只有全局配置：首次迁移到当前会话，之后各会话独立
+        if (!raw) {
+            var legacy = localStorage.getItem('groupChatSettings');
+            if (legacy) {
+                try { localStorage.setItem(groupSettingsKey(), legacy); } catch (e) { }
+                raw = legacy;
+            }
+        }
+        var saved = raw ? JSON.parse(raw) : null;
+        if (!saved) saved = { enabled: false, showAvatar: true, showName: true, members: [] };
+        if (!saved.members) saved.members = [];
+        groupChatSettings = saved;
+
+        if (window.localforage) {
+            var tasks = (groupChatSettings.members || []).map(function(m) {
+                var ref = m.avatarRef || ('gca_' + m.id);
+                return localforage.getItem(ref).then(function(a) {
+                    m.avatar = a || null;
+                }).catch(function() { m.avatar = null; });
+            });
+            Promise.all(tasks).then(function() {
+                if (typeof renderGroupMembersList === 'function') renderGroupMembersList();
+            });
+        }
+    } catch (e) {
+        console.warn('[group] 会话级群聊设置加载失败:', e);
+    }
+};
 
 function renderGroupMembersList() {
     var list = document.getElementById('group-members-list');

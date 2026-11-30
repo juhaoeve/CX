@@ -53,6 +53,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         await safeAwait(loadData());
 
         updateLoader('正在渲染我们的世界...', '70%');
+        if (typeof window.__reloadGroupChatForSession === 'function') {
+            try { window.__reloadGroupChatForSession(); } catch (e) { console.warn('群聊设置加载失败', e); }
+        }
+        if (typeof initHomeScreen === 'function') {
+            await safeAwait(initHomeScreen());
+        }
         
         await Promise.allSettled([
             safeAwait(initializeRandomUI?.()),
