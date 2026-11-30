@@ -366,8 +366,9 @@ const loadData = async () => {
         } else {
             // 只恢复「本会话自己的」备份；跨会话的备份绝不搬过来，
             // 否则新建的梦角会顶着上一个角色的聊天记录和名字。
+            // 老版本写的备份没有 sessionId，一律不认，宁可空着也不能串号。
             const backup = _tryRecoverFromBackup();
-            const backupSameSession = backup && (!backup.sessionId || backup.sessionId === SESSION_ID);
+            const backupSameSession = !!(backup && backup.sessionId && backup.sessionId === SESSION_ID);
             if (backupSameSession && Array.isArray(backup.messages) && backup.messages.length > 0) {
                 const timeSince = Math.round((Date.now() - backup.ts) / 60000);
                 console.warn(`[loadData] 主存储无消息，正在从备份恢复（备份时间：${timeSince} 分钟前）`);

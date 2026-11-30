@@ -234,6 +234,15 @@
             if (typeof loadData !== 'function') throw new Error('loadData 不可用');
             await loadData();
 
+            // 关键：把界面也换成新会话的样子，否则数据换了、屏幕上还是上一个角色的名字和聊天记录
+            try {
+                if (typeof updateUI === 'function') updateUI();
+                else if (typeof renderMessages === 'function') renderMessages();
+            } catch (e) { console.warn('[chatlist] 刷新界面失败', e); }
+            try {
+                if (typeof window.updateDynamicNames === 'function') window.updateDynamicNames();
+            } catch (e) { }
+
             if (typeof window.__reloadGroupChatForSession === 'function') window.__reloadGroupChatForSession();
             if (typeof window.reloadMomentsForSession === 'function') window.reloadMomentsForSession();
             if (typeof window.HomeScreen === 'object' && typeof window.HomeScreen.refreshSession === 'function') {
@@ -289,6 +298,16 @@
         // 建完直接切过去，不刷新页面
         hide();
         await softSwitch(id);
+
+        // 收尾兜底：新建的会话一定是「空聊天 + 这个角色的名字」，
+        // 万一切换过程中被别的保存覆盖了，这里再钉一次。
+        try {
+            if (typeof settings !== 'undefined') settings.partnerName = name;
+            if (typeof messages !== 'undefined' && Array.isArray(messages)) messages.length = 0;
+            if (typeof updateUI === 'function') updateUI();
+            if (typeof saveData === 'function') await saveData();
+        } catch (e) { console.warn('[chatlist] 新会话兜底失败', e); }
+
         await refresh();
         if (typeof window.showNotification === 'function') {
             window.showNotification(`「${name}」已建好`, 'success', 2000);
