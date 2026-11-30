@@ -379,23 +379,75 @@
     }
 
     /* ---------- 绑定 ---------- */
-    function bindDbl() {
+    function closeAvatarModal() {
+        const m = document.getElementById('avatar-modal');
+        if (!m) return;
+        try {
+            if (typeof hideModal === 'function') { hideModal(m); return; }
+        } catch (e) { }
+        m.style.display = 'none';
+    }
+
+    /*
+     * 头像单击本来是「换头像」，跟双击抢事件，会把扔东西的菜单盖住；
+     * 所以这里用「按住 0.42 秒」当主入口（手机和鼠标都一样），
+     * 双击保留做桌面端备用，并且先关掉被单击带出来的换头像弹窗。
+     */
+    function bindAvatarHits() {
         const ta = document.getElementById('partner-avatar-container');
-        if (ta && !ta.dataset.teaseBound) {
-            ta.dataset.teaseBound = '1';
-            ta.addEventListener('dblclick', (e) => {
-                e.preventDefault();
+        if (!ta || ta.dataset.teaseBound === '1') return;
+        ta.dataset.teaseBound = '1';
+        ta.style.touchAction = 'manipulation';
+        ta.style.webkitUserSelect = 'none';
+        ta.style.userSelect = 'none';
+
+        let holdTimer = null;
+        let longFired = false;
+        let startX = 0, startY = 0;
+
+        const clearHold = () => {
+            if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+        };
+
+        ta.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            startX = e.clientX; startY = e.clientY;
+            longFired = false;
+            clearHold();
+            holdTimer = setTimeout(() => {
+                holdTimer = null;
+                longFired = true;
+                closeAvatarModal();
                 openMenu(ta, 'ta');
-            });
-        }
-        const me = document.getElementById('my-avatar-container');
-        if (me && !me.dataset.teaseBound) {
-            me.dataset.teaseBound = '1';
-            me.addEventListener('dblclick', (e) => {
-                e.preventDefault();
-                openMenu(me, 'me');
-            });
-        }
+                try { if (navigator.vibrate) navigator.vibrate(18); } catch (err) { }
+            }, 420);
+        }, true);
+
+        ta.addEventListener('pointermove', (e) => {
+            if (!holdTimer) return;
+            if (Math.abs(e.clientX - startX) > 12 || Math.abs(e.clientY - startY) > 12) clearHold();
+        }, true);
+
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
+            ta.addEventListener(ev, clearHold, true);
+        });
+
+        // 长按成功后吞掉松手带出来的 click，别让「换头像」弹窗再冒出来
+        ta.addEventListener('click', (e) => {
+            if (!longFired) return;
+            longFired = false;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }, true);
+
+        ta.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            clearHold();
+            longFired = false;
+            closeAvatarModal();
+            openMenu(ta, 'ta');
+        }, true);
     }
 
     document.addEventListener('click', (e) => {
@@ -435,7 +487,7 @@
             tries++;
             if (sessionReady()) {
                 clearInterval(timer);
-                bindDbl();
+                bindAvatarHits();
                 renderAll();
             } else if (tries > 100) {
                 clearInterval(timer);
