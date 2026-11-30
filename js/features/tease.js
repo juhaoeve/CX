@@ -44,7 +44,13 @@
         catch (e) { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'teaseState'; }
     }
 
-    function empty() { return { ta: { tomato: 0, poop: 0, egg: 0 }, me: { tomato: 0, poop: 0, egg: 0 } }; }
+    function empty() {
+        return {
+            ta: { tomato: 0, poop: 0, egg: 0 },
+            me: { tomato: 0, poop: 0, egg: 0 },
+            target: { ta: '', me: '' }   // 记住扔的是哪一条消息，东西只摞在那条的头像上
+        };
+    }
 
     let state = null;
 
@@ -57,6 +63,7 @@
                 state = Object.assign(empty(), o || {});
                 state.ta = Object.assign({ tomato: 0, poop: 0, egg: 0 }, o && o.ta);
                 state.me = Object.assign({ tomato: 0, poop: 0, egg: 0 }, o && o.me);
+                state.target = Object.assign({ ta: '', me: '' }, o && o.target);
                 return state;
             }
         } catch (e) { }
@@ -73,43 +80,46 @@
         return ITEMS.reduce((n, it) => n + (s[it.k] || 0), 0);
     }
 
-    /* ---------- 头像上的脏东西 ---------- */
-    function renderOne(who, containerId) {
-        const wrap = document.getElementById(containerId);
-        if (!wrap) return;
-        // 挂在头像圆形本体上，脏东西才不会跑到圆外面
-        const c = wrap.querySelector('.avatar') || wrap;
-        let layer = c.querySelector('.splat-layer');
-        if (!layer) {
-            layer = document.createElement('div');
-            layer.className = 'splat-layer';
-            if (getComputedStyle(c).position === 'static') c.style.position = 'relative';
-            c.appendChild(layer);
-        }
+    /* ---------- 在一摞：只摞在被双击的那条消息的头像上 ---------- */
+    function stackHTML(who) {
         const counts = getState()[who] || {};
-        const parts = [];
-        let idx = 0;
+        const list = [];
         ITEMS.forEach(it => {
-            const n = Math.min(Number(counts[it.k] || 0), 14);
-            for (let i = 0; i < n; i++) {
-                const seed = (idx * 37) % 100;
-                const left = 8 + (seed % 78);
-                const top = 12 + ((seed * 3) % 70);
-                const rot = (seed % 90) - 45;
-                const size = 11 + ((seed * 7) % 7);
-                parts.push(`<span style="left:${left}%;top:${top}%;transform:rotate(${rot}deg);font-size:${size}px;">${it.emoji}</span>`);
-                idx++;
-            }
+            const n = Math.min(Number(counts[it.k] || 0), 20);
+            for (let i = 0; i < n; i++) list.push(it.emoji);
         });
-        layer.innerHTML = parts.join('');
-        layer.style.display = parts.length ? 'block' : 'none';
-        c.classList.toggle('has-splat', parts.length > 0);
+        const show = list.slice(0, 5);
+        const rest = list.length - show.length;
+        return show.map(e => `<span>${e}</span>`).join('') +
+            (rest > 0 ? `<span class="more">+${rest}</span>` : '');
     }
 
-    function renderAll() {
-        renderOne('ta', 'partner-avatar-container');
-        renderOne('me', 'my-avatar-container');
+    function targetWrap(who) {
+        const st = getState();
+        const id = st.target && st.target[who];
+        if (id) {
+            const w = document.querySelector('.message-wrapper[data-msg-id="' + String(id).replace(/"/g, '') + '"]');
+            if (w) return w;
+        }
+        // 目标那条已经不在了（删消息/换会话），就压在最后一条上
+        const all = document.querySelectorAll('.message-wrapper.' + (who === 'ta' ? 'received' : 'sent'));
+        return all.length ? all[all.length - 1] : null;
     }
+
+    function paintAll() {
+        document.querySelectorAll('.splat-stack').forEach(el => el.remove());
+        ['ta', 'me'].forEach(who => {
+            if (total(who) <= 0) return;
+            const w = targetWrap(who);
+            if (!w) return;
+            const stack = document.createElement('div');
+            stack.className = 'splat-stack ' + who;
+            stack.innerHTML = stackHTML(who);
+            w.appendChild(stack);
+        });
+    }
+
+    function renderAll() { paintAll(); }
 
     /* ---------- 消息 ---------- */
     function addSys(text) {
@@ -168,6 +178,7 @@
     function refresh() {
         try { if (typeof renderMessages === 'function') renderMessages(true); } catch (e) { }
         try { if (typeof saveData === 'function') saveData(); } catch (e) { }
+        paintAll();
     }
 
     function cardLine(maxLen) {
@@ -205,6 +216,7 @@
         renderAll();
         closeMenu();
         addSys(`你朝「${partnerName()}」扔了一个${it.name}`);
+        setTimeout(paintAll, 120);   // addSys 重渲染会把那一摞冲掉，补回来
 
         // 对方反应：可能直接扔回来
         setTimeout(() => {
@@ -342,6 +354,16 @@
     function openMenu(anchor, target) {
         closeMenu();
         const isTa = target === 'ta';
+        // 记住点的是哪一条消息，扔上去的东西就摞在它的头像上
+        try {
+            const wrap = anchor.closest('.message-wrapper');
+            const st = getState();
+            if (wrap && wrap.dataset.msgId) {
+                st.target = st.target || { ta: '', me: '' };
+                st.target[target] = wrap.dataset.msgId;
+                saveState();
+            }
+        } catch (e) { }
         const counts = getState()[target] || {};
         const n = total(target);
         menu = document.createElement('div');
@@ -378,75 +400,36 @@
         if (typeof window.showNotification === 'function') window.showNotification(text, type || 'info', 2200);
     }
 
-    /* ---------- 绑定 ---------- */
-    function closeAvatarModal() {
-        const m = document.getElementById('avatar-modal');
-        if (!m) return;
-        try {
-            if (typeof hideModal === 'function') { hideModal(m); return; }
-        } catch (e) { }
-        m.style.display = 'none';
-    }
+    /* ---------- 绑定：双击聊天气泡里的对方头像 ---------- */
+    function bindMessageHits() {
+        if (document.__teaseDblBound) return;
+        document.__teaseDblBound = true;
 
-    /*
-     * 头像单击本来是「换头像」，跟双击抢事件，会把扔东西的菜单盖住；
-     * 所以这里用「按住 0.42 秒」当主入口（手机和鼠标都一样），
-     * 双击保留做桌面端备用，并且先关掉被单击带出来的换头像弹窗。
-     */
-    function bindAvatarHits() {
-        const ta = document.getElementById('partner-avatar-container');
-        if (!ta || ta.dataset.teaseBound === '1') return;
-        ta.dataset.teaseBound = '1';
-        ta.style.touchAction = 'manipulation';
-        ta.style.webkitUserSelect = 'none';
-        ta.style.userSelect = 'none';
+        // 点在两条消息的缝里时，按纵向位置找最近的对方消息
+        function nearestReceived(y) {
+            const list = document.querySelectorAll('.message-wrapper.received');
+            let best = null, bestD = 1e9;
+            list.forEach(w => {
+                const r = w.getBoundingClientRect();
+                if (y < r.top - 18 || y > r.bottom + 18) return;
+                const d = Math.abs((r.top + r.bottom) / 2 - y);
+                if (d < bestD) { bestD = d; best = w; }
+            });
+            return best;
+        }
 
-        let holdTimer = null;
-        let longFired = false;
-        let startX = 0, startY = 0;
-
-        const clearHold = () => {
-            if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-        };
-
-        ta.addEventListener('pointerdown', (e) => {
-            if (e.pointerType === 'mouse' && e.button !== 0) return;
-            startX = e.clientX; startY = e.clientY;
-            longFired = false;
-            clearHold();
-            holdTimer = setTimeout(() => {
-                holdTimer = null;
-                longFired = true;
-                closeAvatarModal();
-                openMenu(ta, 'ta');
-                try { if (navigator.vibrate) navigator.vibrate(18); } catch (err) { }
-            }, 420);
-        }, true);
-
-        ta.addEventListener('pointermove', (e) => {
-            if (!holdTimer) return;
-            if (Math.abs(e.clientX - startX) > 12 || Math.abs(e.clientY - startY) > 12) clearHold();
-        }, true);
-
-        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
-            ta.addEventListener(ev, clearHold, true);
-        });
-
-        // 长按成功后吞掉松手带出来的 click，别让「换头像」弹窗再冒出来
-        ta.addEventListener('click', (e) => {
-            if (!longFired) return;
-            longFired = false;
+        document.addEventListener('dblclick', (e) => {
+            let wrap = e.target.closest('.message-wrapper.received');
+            if (!wrap) wrap = nearestReceived(e.clientY);
+            if (!wrap) return;                                  // 只扔对方
+            const av = e.target.closest('.message-avatar');
+            const r = wrap.getBoundingClientRect();
+            // 连续消息的头像会被合并隐藏，这时双击头像那一块空白也算命中
+            if (!av && e.clientX > r.left + 52) return;
             e.preventDefault();
-            e.stopImmediatePropagation();
-        }, true);
-
-        ta.addEventListener('dblclick', (e) => {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            clearHold();
-            longFired = false;
-            closeAvatarModal();
-            openMenu(ta, 'ta');
+            e.stopPropagation();
+            try { window.getSelection && window.getSelection().removeAllRanges(); } catch (err) { }
+            openMenu(av || wrap, 'ta');
         }, true);
     }
 
@@ -482,27 +465,27 @@
 
     function boot() {
         // 会话还没载入时不要碰存储键，等 SESSION_ID 就绪再绑
+        bindMessageHits();
         let tries = 0;
         const timer = setInterval(() => {
             tries++;
             if (sessionReady()) {
                 clearInterval(timer);
-                bindAvatarHits();
-                renderAll();
+                paintAll();
             } else if (tries > 100) {
                 clearInterval(timer);
             }
         }, 200);
         if (sessionReady()) {
             clearInterval(timer);
-            bindDbl();
-            renderAll();
+            paintAll();
         }
+        // 消息重渲染会把那一摞冲掉，这里低频补回来
         setInterval(() => {
             if (!sessionReady()) return;
-            if (total('ta') > 0 && !document.querySelector('#partner-avatar-container .splat-layer')) renderOne('ta', 'partner-avatar-container');
-            if (total('me') > 0 && !document.querySelector('#my-avatar-container .splat-layer')) renderOne('me', 'my-avatar-container');
-        }, 3000);
+            const want = (total('ta') > 0 ? 1 : 0) + (total('me') > 0 ? 1 : 0);
+            if (want !== document.querySelectorAll('.splat-stack').length) paintAll();
+        }, 1500);
     }
 
     if (document.readyState === 'loading') {

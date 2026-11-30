@@ -410,6 +410,8 @@ fileInput.addEventListener('change', function(e) {
             });
             DOMElements.favoritesModal.favoritesBtn.addEventListener('click', () => {
                 showModal(document.getElementById('group-chat-modal'));
+                // 打开时按当前会话的真实状态刷新一遍，别让「群成员」区块被旧的关闭态藏起来
+                if (typeof updateGroupModeUI === 'function') setTimeout(updateGroupModeUI, 60);
             });
 
 

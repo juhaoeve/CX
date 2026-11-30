@@ -1310,10 +1310,20 @@
     }
 
     /* ============================================================
-       飞行棋：绕场一圈（24 格），可双人也可多人
+       飞行棋：传统十字棋盘（四角基地 + 四条彩色跑道 + 中心终点）
+       跑道 24 格：每臂 6 格，由外向内
        ============================================================ */
     const FC_N = 24;
-    const FC_COLORS = ['#e0674f', '#4f8ee0', '#5fbf7f', '#b07ee0'];
+    const FC_RED = '#e0674f', FC_YELLOW = '#e8c14f', FC_GREEN = '#5fbf7f', FC_BLUE = '#4f8ee0';
+    const FC_COLORS = [FC_RED, FC_YELLOW, FC_GREEN, FC_BLUE];
+    // 红臂（左）→ 黄臂（上）→ 绿臂（右）→ 蓝臂（下），每臂都由外端进、向内收
+    const FC_RC = [
+        [7, 0], [7, 1], [7, 2], [7, 3], [7, 4], [7, 5],
+        [0, 7], [1, 7], [2, 7], [3, 7], [4, 7], [5, 7],
+        [7, 14], [7, 13], [7, 12], [7, 11], [7, 10], [7, 9],
+        [14, 7], [13, 7], [12, 7], [11, 7], [10, 7], [9, 7]
+    ];
+    const FC_ARM_COLORS = [FC_RED, FC_YELLOW, FC_GREEN, FC_BLUE];
     let fcPlayers = [];
     let fcTurn = 0;
     let fcBusy = false;
@@ -1321,35 +1331,36 @@
     let fcLastPeople = [];
 
     function fcRC(i) {
-        if (i <= 6) return [0, i];
-        if (i <= 12) return [i - 6, 6];
-        if (i <= 18) return [6, 18 - i];
-        return [24 - i, 0];
-    }
-
-    function fcRcIndex(r, c) {
-        if (r === 0) return c;
-        if (c === 6) return 6 + r;
-        if (r === 6) return 12 + (6 - c);
-        return 18 + (6 - r);
+        const rc = FC_RC[((i % FC_N) + FC_N) % FC_N];
+        return rc || [7, 0];
     }
 
     function fcBuildBoard() {
         const board = document.getElementById('fc-board');
         if (!board) return;
-        let cells = '';
-        for (let r = 0; r < 7; r++) {
-            for (let c = 0; c < 7; c++) {
-                if (r !== 0 && r !== 6 && c !== 0 && c !== 6) continue;
-                const idx = fcRcIndex(r, c);
-                cells += `<div class="fc-cell" data-i="${idx}" style="grid-row:${r + 1};grid-column:${c + 1}"></div>`;
-            }
-        }
-        board.innerHTML = cells +
-            `<div class="fc-center" style="grid-row:2/7;grid-column:2/7">
-                <div class="fc-center-title"><i class="fas fa-plane"></i> 飞行棋</div>
-                <div class="fc-center-tip" id="fc-center-tip"></div>
-            </div>`;
+        const pads = '<span class="fc-pad"></span>'.repeat(4);
+        const base = (area, color) =>
+            '<div class="fc-base" style="grid-area:' + area + ';background:' + color + '1a;border:1.5px solid ' + color + '80;color:' + color + '">' +
+            pads + '<em class="fc-plane">✈</em></div>';
+        const lane = (area, color) => `<div class="fc-lane" style="grid-area:${area};background:${color}10"></div>`;
+
+        let html = '';
+        html += base('1 / 1 / 7 / 7', FC_RED);        // 左上 红
+        html += base('1 / 10 / 7 / 16', FC_YELLOW);   // 右上 黄
+        html += base('10 / 10 / 16 / 16', FC_GREEN);  // 右下 绿
+        html += base('10 / 1 / 16 / 7', FC_BLUE);     // 左下 蓝
+        html += lane('1 / 7 / 7 / 10', FC_YELLOW);    // 上跑道带
+        html += lane('7 / 10 / 10 / 16', FC_GREEN);   // 右跑道带
+        html += lane('10 / 7 / 16 / 10', FC_BLUE);    // 下跑道带
+        html += lane('7 / 1 / 10 / 7', FC_RED);       // 左跑道带
+
+        FC_RC.forEach((rc, i) => {
+            const color = FC_ARM_COLORS[Math.floor(i / 6)] || FC_RED;
+            html += `<div class="fc-cell" data-i="${i}" style="grid-row:${rc[0] + 1};grid-column:${rc[1] + 1};--fc-c:${color}"></div>`;
+        });
+
+        html += `<div class="fc-home"><span>终点</span></div>`;
+        board.innerHTML = html;
     }
 
     function fcRender() {
@@ -1365,7 +1376,7 @@
                 const dot = document.createElement('span');
                 dot.className = 'fc-piece';
                 dot.style.background = p.color;
-                dot.innerHTML = `<i>${pi + 1}</i>`;
+                dot.innerHTML = '<i>✈</i>';
                 cell.appendChild(dot);
             }
         });
@@ -1373,16 +1384,11 @@
             const c = board.querySelector(`.fc-cell[data-i="${p.start}"]`);
             if (c) c.classList.add('fc-start');
         });
-        const tip = document.getElementById('fc-center-tip');
-        if (tip) {
-            tip.innerHTML = fcPlayers.map(p =>
-                `<span class="fc-mini"><i style="background:${p.color}"></i>${esc(p.name)} ${Math.min(p.steps, FC_N)}/${FC_N}</span>`
-            ).join('');
-        }
         const opp = document.getElementById('fc-opp');
         if (opp) {
-            opp.innerHTML = `<span class="gm-opp-name">${esc(fcPlayers.map(p => p.name).join(' · '))}</span>
-                <span class="gm-opp-tip">${fcPlayers.length} 人局</span>`;
+            opp.innerHTML = fcPlayers.map(p =>
+                `<span class="fc-mini"><i style="background:${p.color}"></i>${esc(p.name)} ${Math.min(p.steps, FC_N)}/${FC_N}</span>`
+            ).join('');
         }
     }
 

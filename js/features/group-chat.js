@@ -152,19 +152,20 @@ function updateGroupModeUI() {
     var displaySection = document.getElementById('group-display-section');
     var membersSection = document.getElementById('group-members-section');
     if (!pill) return;
+    var hasMembers = !!(groupChatSettings.members && groupChatSettings.members.length);
     if (groupChatSettings.enabled) {
         pill.style.background = 'var(--accent-color)';
         knob.style.left = '22px';
         status.textContent = '已开启 — 收到的消息随机显示成员';
         displaySection.style.display = 'block';
-        membersSection.style.display = 'block';
     } else {
         pill.style.background = 'var(--border-color)';
         knob.style.left = '3px';
         status.textContent = '已关闭 — 点击开启';
         displaySection.style.display = 'none';
-        membersSection.style.display = 'none';
     }
+    // 只要群里已经有人，成员区就露出来，随时能再拉人 / 踢人
+    if (membersSection) membersSection.style.display = (groupChatSettings.enabled || hasMembers) ? 'block' : 'none';
     var avatarPill = document.getElementById('group-show-avatar-pill');
     var avatarKnob = document.getElementById('group-show-avatar-knob');
     if (avatarPill) {
@@ -285,9 +286,16 @@ window.openPickGroupMembers = async function() {
             }
         }
         saveGroupChatSettings();
+        // 拉人进群就等于把群聊打开，不然成员进去了消息还是单人样式
+        if ((groupChatSettings.members || []).length > 0) groupChatSettings.enabled = true;
+        saveGroupChatSettings();
         renderGroupMembersList();
+        if (typeof updateGroupModeUI === 'function') updateGroupModeUI();
         close2();
-        if (typeof showNotification === 'function') showNotification('群成员已更新', 'success', 1800);
+        if (typeof showNotification === 'function') {
+            var n = (groupChatSettings.members || []).length;
+            showNotification(n ? ('群里现在有 ' + n + ' 人') : '群成员已更新', 'success', 1800);
+        }
     };
 };
 
