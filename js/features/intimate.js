@@ -11,7 +11,11 @@
         agreeChance: 0.62,
         limitMin: 300,
         limitMax: 2000,
-        cycleDays: 30
+        cycleDays: 30,
+        raiseChance: 0.55,      // 申请提额时他同意的概率
+        raiseMin: 300,
+        raiseMax: 1200,
+        raiseCooldown: 24 * 60 * 60 * 1000   // 一天只能求一次提额
     };
 
     let st = null;
@@ -44,6 +48,7 @@
             limit: 0,
             used: 0,
             cycleAt: 0,
+            lastRaise: 0,
             history: []
         }, o || {});
         if (!Array.isArray(st.history)) st.history = [];
@@ -145,6 +150,48 @@
         sysMsg(`「${partnerName()}」关闭了亲密付`);
     }
 
+    /* ---------- 申请提高额度 ---------- */
+    function raiseLeftMs() {
+        load();
+        return Math.max(0, CFG.raiseCooldown - (Date.now() - Number(st.lastRaise || 0)));
+    }
+
+    function raiseLimit() {
+        load();
+        if (!st.on) return { ok: false, why: 'off' };
+        const left = raiseLeftMs();
+        if (left > 0) {
+            toast('刚提过，' + Math.ceil(left / 3600000) + ' 小时后再求他');
+            return { ok: false, why: 'cool' };
+        }
+        st.lastRaise = Date.now();
+        const before = st.limit;
+        const ok = Math.random() < CFG.raiseChance;
+        if (ok) {
+            const add = Math.round((CFG.raiseMin + Math.random() * (CFG.raiseMax - CFG.raiseMin)) / 50) * 50;
+            st.limit = Number((before + add).toFixed(2));
+            save();
+            render();
+            sysMsg(`「${partnerName()}」把你的亲密付额度提到 ${money(st.limit)}`);
+            setTimeout(() => taSays(cardLine() || '不够用再说。'), 900);
+            toast('额度提高了 ' + money(add));
+            try {
+                if (window.Mailbox && window.Mailbox.pushNotice) {
+                    window.Mailbox.pushNotice({
+                        subject: '亲密付额度调整',
+                        body: `每月额度从 ${money(before)} 调整为 ${money(st.limit)}。`
+                    });
+                }
+            } catch (e) { }
+        } else {
+            save();
+            render();
+            sysMsg(`「${partnerName()}」没同意提高额度`);
+            setTimeout(() => taSays(cardLine() || '先按这个额度用。'), 900);
+        }
+        return { ok: ok, limit: st.limit };
+    }
+
     /* ---------- 花钱 ---------- */
     function canUse(amount) {
         load();
@@ -207,6 +254,10 @@
                                 <span>-${money(h.amount)}</span>
                             </div>`).join('') : '<div class="im-empty">还没刷过他的钱</div>'}
                     </div>
+                    <button class="im-raise" id="im-raise"><i class="fas fa-arrow-up"></i> 申请提高额度</button>
+                    <div class="im-hint">${raiseLeftMs() > 0
+                        ? '刚提过，' + Math.ceil(raiseLeftMs() / 3600000) + ' 小时后才能再求他'
+                        : '额度不够的话，可以再跟他商量商量'}</div>
                     <button class="im-off" id="im-off">解除亲密付</button>
                 </div>`;
         }
@@ -214,6 +265,8 @@
         if (req) req.addEventListener('click', request);
         const off = host.querySelector('#im-off');
         if (off) off.addEventListener('click', closeIt);
+        const raise = host.querySelector('#im-raise');
+        if (raise) raise.addEventListener('click', () => raiseLimit());
     }
 
     function mount(el) {
@@ -228,6 +281,8 @@
         render,
         spend,
         canUse,
+        raise: raiseLimit,
+        get raiseLeftMs() { return raiseLeftMs(); },
         get state() { return load(); },
         get on() { return !!load().on; }
     };

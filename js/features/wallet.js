@@ -183,7 +183,6 @@
                 </div>
 
                 <div class="wx-pane" id="wx-pane-pocket" style="display:none;">
-                    <div class="wx-pane-tip"><i class="fas fa-hand-holding-dollar"></i> 给他一点零花钱，从你的余额直接扣</div>
                     <div class="wx-amount-row">
                         <span class="wx-yen">¥</span>
                         <input class="wx-amount" id="wx-pocket-amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">

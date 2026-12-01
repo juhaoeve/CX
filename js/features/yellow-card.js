@@ -14,9 +14,10 @@
         taThrowBack: 0.5,      // 我出牌后，TA 立刻还一张的概率
         taAutoThrow: 0.06,     // 每次 TA 回完话，主动甩牌的概率
         taBanChance: 0.6,      // TA 头上满 3 张后，主动禁我的概率
-        apologizeChance: 0.75, // 认错的成功率
-        cuteChance: 0.6,       // 撒娇的成功率
+        apologizeChance: 0.75, // 认错的成功率（把我头上的牌收回去）
+        cuteChance: 0.6,       // 撒娇的成功率（把我头上的牌收回去）
         forgiveChance: 0.6,    // 我求饶，TA 松口的概率
+        taBegChance: 0.45,     // TA 头上挂了牌之后，主动求饶的概率
         banSeconds: 30
     };
 
@@ -234,39 +235,41 @@
                 taSay(cardLine() || '你认真的？');
             }
         }, 900 + Math.random() * 1400);
+
+        // 他头上挂上牌之后，过一会儿可能自己来求
+        if (st.onTa > 0 && Math.random() < CFG.taBegChance) {
+            setTimeout(taBeg, 3200 + Math.random() * 3600);
+        }
     }
 
     function meLeft(st) { return Number(st.meLeft || 0); }
     function taLeft(st) { return Number(st.taLeft || 0); }
 
-    /* ---------- 认错 / 撒娇：消掉我发给 TA 的牌 ---------- */
+    /* ---------- 认错 / 撒娇：把「我头上」的牌求下来 ---------- */
     function soften(kind) {
         closeMenu();
         const st = getState();
-        if (st.onTa <= 0) {
-            notify('TA 头上没有你发的黄牌');
+        if (st.onMe <= 0) {
+            notify('你头上没有黄牌');
             return;
         }
         const isApology = kind === 'apologize';
         const ok = Math.random() < (isApology ? CFG.apologizeChance : CFG.cuteChance);
         addSys(isApology ? '你认错：刚才是我不对' : '你开始撒娇');
-        if (ok) {
-            st.onTa = Math.max(0, st.onTa - 1);
-            save();
-            refresh();
-            setTimeout(() => {
-                addSys(`「${partnerName()}」把一张黄牌收回去了（TA 头上 ${st.onTa}/${MAX_CARDS}）`);
+        refresh();
+        setTimeout(() => {
+            if (ok) {
+                st.onMe = Math.max(0, st.onMe - 1);
+                save();
+                addSys(`「${partnerName()}」把你头上的一张黄牌收回去了（你头上 ${st.onMe}/${MAX_CARDS}）`);
                 refresh();
                 taSay(cardLine() || (isApology ? '知道错就好。' : '就这一次。'));
-            }, 900);
-        } else {
-            refresh();
-            setTimeout(() => {
+            } else {
                 addSys(isApology ? '「' + partnerName() + '」没接受你的认错' : '「' + partnerName() + '」不吃你这一套');
                 refresh();
                 taSay(cardLine() || (isApology ? '现在说这些晚了。' : '撒娇没用。'));
-            }, 900);
-        }
+            }
+        }, 800 + Math.random() * 700);
     }
 
     /* ---------- 我禁 TA 用字卡 ---------- */
@@ -282,8 +285,40 @@
         save();
         addSys(`你禁了「${partnerName()}」的字卡，${CFG.banSeconds} 秒内 TA 不能甩字卡`);
         refresh();
-        setTimeout(() => taSay(cardLine() || '行，你等着。'), 900 + Math.random() * 900);
         tick();
+    }
+
+    /* ---------- TA 头上的牌：TA 主动求饶，让你收回去 ---------- */
+    function taBeg() {
+        const st = getState();
+        if (st.onTa <= 0) return;
+        taCard({
+            title: '「' + partnerName() + '」求饶',
+            head: 'yellow',
+            text: `「${partnerName()}」说：那张牌能不能收回去，我下次不这样了。`,
+            options: [
+                { v: 'yc-forgive', label: '收回去', tone: 'yes' },
+                { v: 'yc-keep', label: '不收', tone: 'no' }
+            ]
+        });
+        refresh();
+    }
+
+    function resolveTaBeg(msg, act) {
+        const st = getState();
+        if (act === 'yc-forgive') {
+            st.onTa = Math.max(0, st.onTa - 1);
+            msg.special.state = 'forgiven';
+            msg.special.card.result = `你把牌收回去了（TA 头上 ${st.onTa}/${MAX_CARDS}）`;
+            save();
+            refresh();
+            setTimeout(() => taSay(cardLine() || '我记住了。'), 700);
+        } else {
+            msg.special.state = 'refused';
+            msg.special.card.result = `你没收，牌还挂在 TA 头上（${st.onTa}/${MAX_CARDS}）`;
+            refresh();
+            setTimeout(() => taSay(cardLine() || '行，那我认。'), 700);
+        }
     }
 
     /* ---------- TA 禁我用字卡 ---------- */
@@ -380,17 +415,14 @@
             <button class="tease-item" data-yc="throw" ${left <= 0 ? 'disabled' : ''}>
                 <span class="tease-emoji">🟨</span><span class="tease-name">出示黄牌</span>
             </button>
-            ${onTa > 0 ? `<button class="tease-item" data-yc="apologize">
-                <span class="tease-emoji">🙇</span><span class="tease-name">认错（收一张回来）</span>
+            ${onMe > 0 ? `<button class="tease-item" data-yc="apologize">
+                <span class="tease-emoji">🙇</span><span class="tease-name">认错（求他收一张）</span>
             </button>
             <button class="tease-item" data-yc="cute">
-                <span class="tease-emoji">🥺</span><span class="tease-name">撒娇（收一张回来）</span>
+                <span class="tease-emoji">🥺</span><span class="tease-name">撒娇（求他收一张）</span>
             </button>` : ''}
             ${onTa >= MAX_CARDS ? `<button class="tease-item" data-yc="ban">
                 <span class="tease-emoji">🚫</span><span class="tease-name">禁 TA 用字卡 ${CFG.banSeconds} 秒</span>
-            </button>` : ''}
-            ${onMe > 0 ? `<button class="tease-item" data-yc="beg">
-                <span class="tease-emoji">🙏</span><span class="tease-name">求 TA 收牌</span>
             </button>` : ''}
         `;
         document.body.appendChild(menu);
@@ -411,29 +443,7 @@
             else if (act === 'apologize') soften('apologize');
             else if (act === 'cute') soften('cute');
             else if (act === 'ban') banTa();
-            else if (act === 'beg') begTa();
         });
-    }
-
-    /* 我求 TA 撕掉我头上的牌（不是禁言求饶，是清牌） */
-    function begTa() {
-        closeMenu();
-        const st = getState();
-        if (st.onMe <= 0) return;
-        addSys('你求 TA 把黄牌收回去');
-        const ok = Math.random() < 0.55;
-        setTimeout(() => {
-            if (ok) {
-                st.onMe = Math.max(0, st.onMe - 1);
-                save();
-                addSys(`「${partnerName()}」撕掉了一张（你头上 ${st.onMe}/${MAX_CARDS}）`);
-                taSay(cardLine() || '就这一次。');
-            } else {
-                addSys(`「${partnerName()}」不同意收牌`);
-                taSay(cardLine() || '自己受着。');
-            }
-            refresh();
-        }, 1100 + Math.random() * 900);
     }
 
     /* ---------- 挂按钮 ---------- */
@@ -461,7 +471,7 @@
         const btn = e.target.closest('[data-card-act]');
         if (!btn) return;
         const act = btn.dataset.cardAct;
-        if (act !== 'yc-plead' && act !== 'yc-hold') return;
+        if (act !== 'yc-plead' && act !== 'yc-hold' && act !== 'yc-forgive' && act !== 'yc-keep') return;
         e.preventDefault();
         e.stopPropagation();
         let msg = null;
@@ -470,7 +480,8 @@
         } catch (err) { }
         if (!msg || !msg.special || msg.special.state !== 'pending') return;
         if (act === 'yc-plead') pleadBan(msg);
-        else holdBan(msg);
+        else if (act === 'yc-hold') holdBan(msg);
+        else resolveTaBeg(msg, act);
     }, true);
 
     /* ---------- 禁言到期提示 ---------- */
@@ -530,6 +541,7 @@
         issue,
         soften,
         banTa,
+        taBeg,
         maybeTaThrow,
         taBlockedMs,
         meBlockedMs,

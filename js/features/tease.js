@@ -18,7 +18,11 @@
         hitBackChance: 0.45,    // 我扔完，对方 45% 概率扔回来
         cleanAgreeChance: 0.55, // 我请求擦干净时，对方 55% 同意
         softChance: 0.55,       // 求饶后对方 55% 心软，剩下 45% 直接拒绝
-        dodgeChance: 0.4        // 对方扔过来时，40% 概率被你躲开
+        taDodgeChance: 0.35,    // 我扔过去时，对方 35% 概率躲开
+        meDodgeChance: 0.6,     // 他扔回来时，我点躲开有 60% 概率真躲掉
+        warnIgnoreAngry: 0.5,   // 无视警告之后对方生气的概率
+        warnLockChance: 0.6,    // 生气之后再锁屏的概率
+        warnLockSeconds: 30
     };
 
     function esc(s) {
@@ -230,37 +234,72 @@
         const it = ITEMS.find(x => x.k === k);
         if (!it) return;
         const st = getState();
-        st.ta[k] = (st.ta[k] || 0) + 1;
-        saveState();
-        renderAll();
+        const dodged = Math.random() < CFG.taDodgeChance;
         closeMenu();
-        addSys(`你朝「${partnerName()}」扔了一个${it.name}`);
-        setTimeout(paintAll, 120);   // addSys 重渲染会把那一摞冲掉，补回来
 
-        // 对方反应：可能直接扔回来
+        if (dodged) {
+            /* 他偏头躲开：东西不挂在他脸上 */
+            addSys(`你朝「${partnerName()}」扔了一个${it.name}，「${partnerName()}」偏头躲开了`);
+            setTimeout(() => {
+                taSay(cardLine(40) || '没砸着。');
+            }, 900 + Math.random() * 900);
+        } else {
+            st.ta[k] = (st.ta[k] || 0) + 1;
+            saveState();
+            renderAll();
+            addSys(`你朝「${partnerName()}」扔了一个${it.name}`);
+            setTimeout(paintAll, 120);   // addSys 重渲染会把那一摞冲掉，补回来
+        }
+
+        // 对方反应：可能扔回来
         setTimeout(() => {
             if (Math.random() < CFG.hitBackChance) {
                 const back = ITEMS[Math.floor(Math.random() * ITEMS.length)];
-                // 躲闪：扔过来的东西有概率被闪开，身上就不会挂
-                if (Math.random() < CFG.dodgeChance) {
-                    addSys(`你侧身躲开了，「${partnerName()}」的${back.name}砸在墙上`);
-                    setTimeout(() => {
-                        taSay(cardLine(40) || '躲得挺快。');
-                    }, 900 + Math.random() * 900);
-                    return;
-                }
-                st.me[back.k] = (st.me[back.k] || 0) + 1;
-                saveState();
-                renderAll();
-                addSys(`「${partnerName()}」朝你扔了一个${back.name}`);
-                setTimeout(() => {
-                    askCleanMine(back);
-                }, 2200 + Math.random() * 2000);
+                // 这次不自动躲 —— 把选择权交给你
+                addTaCard({
+                    title: '躲开吗',
+                    text: `「${partnerName()}」把${back.name}扔回来了`,
+                    item: back.k,
+                    itemName: back.name,
+                    options: [
+                        { v: 'dodge', label: '躲开', tone: 'yes' }
+                    ]
+                });
+                refresh();
             } else {
                 const line = cardLine(40) || '你几岁了。';
                 taSay(line);
             }
-        }, 1600 + Math.random() * 2200);
+        }, dodged ? 2200 + Math.random() * 1600 : 1600 + Math.random() * 2200);
+    }
+
+    /* 他扔回来的东西：点躲开，能不能躲掉看命 */
+    function resolveThrow(msg, act) {
+        const card = msg.special.card || {};
+        const k = card.item;
+        const name = card.itemName || '东西';
+        const st = getState();
+
+        if (act === 'dodge' && Math.random() < CFG.meDodgeChance) {
+            msg.special.state = 'dodge';
+            msg.special.card.result = '你躲开了，砸在墙上';
+            refresh();
+            setTimeout(() => taSay(cardLine(40) || '躲得挺快。'), 900 + Math.random() * 800);
+            return;
+        }
+
+        // 没躲开（或者压根没点躲开）：砸中
+        msg.special.state = act === 'dodge' ? 'miss' : 'take';
+        msg.special.card.result = act === 'dodge'
+            ? `没躲开，砸中了，你脸上挂着${name}`
+            : `砸中了，你脸上挂着${name}`;
+        st.me[k] = (st.me[k] || 0) + 1;
+        saveState();
+        renderAll();
+        addSys(`「${partnerName()}」的${name}砸在你脸上`);
+        setTimeout(paintAll, 120);
+        refresh();
+        setTimeout(() => { askCleanMine({ k: k, name: name }); }, 2000 + Math.random() * 1500);
     }
 
     /* 我请求擦干净对方的脸（要他同意） */
@@ -378,10 +417,21 @@
             msg.special.card.result = '你选择了无视';
             refresh();
             setTimeout(() => {
-                const angry = Math.random() < 0.5;
-                taSay(angry
-                    ? (cardLine(40) || (isEat ? '行，那我自己查。' : '那我把屏幕锁了。'))
-                    : (cardLine(40) || '算了。'));
+                const angry = Math.random() < CFG.warnIgnoreAngry;
+                if (!angry) {
+                    taSay(cardLine(40) || '算了。');
+                    return;
+                }
+                taSay(cardLine(40) || (isEat ? '行，那我自己查。' : '那我把屏幕锁了。'));
+                refresh();
+                // 和查岗一样：生气之后再掷一次，够狠就直接锁屏
+                if (Math.random() < CFG.warnLockChance && window.PatrolMe && typeof window.PatrolMe.lock === 'function') {
+                    setTimeout(() => {
+                        addSys(`「${partnerName()}」生气了，把你的手机锁了`);
+                        refresh();
+                        window.PatrolMe.lock(CFG.warnLockSeconds);
+                    }, 900 + Math.random() * 800);
+                }
             }, 1200 + Math.random() * 1200);
         }
     }
@@ -482,12 +532,14 @@
         if (!btn) return;
         const act = btn.dataset.cardAct;
         const id = btn.dataset.cardId;
-        if (!['plead', 'ignore', 'clean-yes', 'clean-no'].includes(act)) return;
+        if (!['plead', 'ignore', 'clean-yes', 'clean-no', 'dodge', 'take'].includes(act)) return;
         e.preventDefault();
         e.stopPropagation();
         const msg = findMsg(id);
         if (!msg || !msg.special || msg.special.state !== 'pending') return;
-        if (act === 'plead' || act === 'ignore') {
+        if (act === 'dodge' || act === 'take') {
+            resolveThrow(msg, act);
+        } else if (act === 'plead' || act === 'ignore') {
             resolveWarn(msg, act);
         } else if (act === 'clean-yes') {
             getState().me = { tomato: 0, poop: 0, egg: 0, snowball: 0 };

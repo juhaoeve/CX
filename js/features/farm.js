@@ -35,6 +35,7 @@
         fertBoost: 0.28,
         taOnlineChance: 0.28,  // 在线时 TA 每轮帮忙的概率
         taOnlineTickMs: 100 * 1000,
+        taHarvestChance: 0.45, // 地里有熟的时候，TA 顺手收掉的概率
         offlineStepMs: 15 * 60 * 1000,  // 离线多久算一轮
         offlineChance: 0.55,
         offlineMax: 5
@@ -253,9 +254,41 @@
 
     function taTick() {
         load();
-        if (Math.random() > CFG.taOnlineChance) return;
-        taCareOne(false);
+        // 地里有熟的，他先顺手收一轮；没熟的才去浇水捉虫
+        if (readyPlots().length && Math.random() < CFG.taHarvestChance) {
+            taHarvestOne(false);
+        } else if (Math.random() <= CFG.taOnlineChance) {
+            taCareOne(false);
+        } else {
+            return;
+        }
         if (screen && !screen.classList.contains('fm-hidden')) render(true);
+    }
+
+    /* 已经能收的地 */
+    function readyPlots() {
+        const t = Date.now();
+        const list = [];
+        S.plots.forEach((p, i) => { if (isReady(p, t)) list.push(i); });
+        return list;
+    }
+
+    /* 他顺手帮你收了，收成照样进你的仓库 */
+    function taHarvestOne(silent) {
+        const list = readyPlots();
+        if (!list.length) return false;
+        const i = list[Math.floor(Math.random() * list.length)];
+        const r = harvest(S.plots[i]);
+        if (!r) return false;
+        const line = `「${partnerName()}」帮你收了 ${r.qty} 个${r.crop.name}`;
+        S.log.unshift({ t: Date.now(), text: line });
+        S.log = S.log.slice(0, 20);
+        save();
+        if (!silent) {
+            sysText(line);
+            notify(line);
+        }
+        return true;
     }
 
     /* 离线期间 TA 帮忙照料 */
@@ -268,10 +301,10 @@
         const done = [];
         for (let i = 0; i < rounds; i++) {
             if (Math.random() > CFG.offlineChance) continue;
-            const before = S.log.length;
-            if (taCareOne(true)) {
-                if (S.log.length > before) done.push(S.log[0].text);
-            }
+            let ok = false;
+            if (readyPlots().length && Math.random() < CFG.taHarvestChance) ok = taHarvestOne(true);
+            else ok = taCareOne(true);
+            if (ok) done.push(S.log[0].text);
         }
         save();
         return done;
@@ -620,6 +653,7 @@
     window.Farm = {
         open,
         close,
+        taHarvest: () => taHarvestOne(false),
         get state() { return load(); }
     };
 })();

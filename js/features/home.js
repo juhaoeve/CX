@@ -23,6 +23,7 @@
         { key: 'farm', icon: 'fa-seedling', label: '菜地', page: 2, action: () => openFarm() },
         { key: 'shop', icon: 'fa-store', label: '商城', page: 2, action: () => openShop() },
         { key: 'mailbox', icon: 'fa-at', label: '邮箱', page: 2, action: () => openMailbox() },
+        { key: 'treasure', icon: 'fa-gem', label: '宝贝', page: 2, action: () => openTreasure() },
         { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', page: 2, action: () => triggerLegacy('fortune-lenormand-function') },
         { key: 'favorites', icon: 'fa-bookmark', label: '收藏', page: 2, action: () => openFavorites() },
         { key: 'ledger', icon: 'fa-wallet', label: '记账', page: 2, action: () => openTool('openLedger') },
@@ -455,6 +456,14 @@
             window.Mailbox.open();
         } else {
             showNotification('邮箱还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openTreasure() {
+        if (window.Treasure && typeof window.Treasure.open === 'function') {
+            window.Treasure.open();
+        } else {
+            showNotification('宝贝还没加载好', 'warning', 2200);
         }
     }
 

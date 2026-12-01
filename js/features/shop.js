@@ -23,6 +23,20 @@
     const PAY_ASKS = ['这个能不能你付呀', '帮我买这个好不好', '我钱不够了……先借我点'];
     const PAY_REFUSE = ['自己买。', '下次请你。', '这个太贵了。', '你先攒攒。'];
 
+    const GIFT_NOTE_CHANCE = 0.7;   // 收到礼物后，他留言的概率
+    const GIFT_KEEP_CHANCE = 0.6;   // 他把你送的礼物收进「宝贝」的概率
+
+    /* 他自己买东西送你 */
+    const TA_BUY = {
+        bootDelayMin: 90000,
+        bootDelayMax: 200000,
+        bootChance: 0.4,
+        tickMs: 6 * 60 * 1000,
+        tickChance: 0.15,
+        cooldown: 40 * 60 * 1000,
+        noteChance: 0.85
+    };
+
     let S = null;
     let screen = null;
     let sheet = null;
@@ -106,6 +120,34 @@
         } catch (e) { }
     }
 
+    /* 他给你买东西：在聊天里落一张礼物卡，备注写他留的那句话 */
+    function taGift(g, note) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: partnerName(),
+                text: '',
+                type: 'normal',
+                special: {
+                    kind: 'gift',
+                    gift: {
+                        emoji: g.emoji || '🎁',
+                        name: g.name,
+                        price: g.price,
+                        note: note || '',
+                        from: partnerName()
+                    }
+                },
+                timestamp: new Date(),
+                status: 'received',
+                favorited: false,
+                note: null
+            });
+            if (typeof renderMessages === 'function') renderMessages(true);
+            if (typeof saveData === 'function') saveData();
+        } catch (e) { }
+    }
+
     /* ---------- 界面 ---------- */
     function build() {
         if (screen) return screen;
@@ -163,7 +205,7 @@
                 <div class="sh-orders-head">最近买的</div>
                 ${list.map(o => `<div class="sh-order-row">
                     <b>${o.name}</b>
-                    <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : '亲密付'}</span>
+                    <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : o.pay === 'gift' ? '送他的' : o.pay === 'fromTa' ? '他送的' : '亲密付'}</span>
                     <em>${money(o.price)}</em>
                 </div>`).join('')}` : '';
         }
@@ -196,9 +238,13 @@
                     <i class="fas fa-wallet"></i>
                     <span><b>自己支付</b><em>我的余额 ${money(b.me)}</em></span>
                 </button>
+                <button class="sh-pay gift" data-pay="gift">
+                    <i class="fas fa-gift"></i>
+                    <span><b>给他买</b><em>你自己付钱，直接寄给他</em></span>
+                </button>
                 <button class="sh-pay" data-pay="him">
                     <i class="fas fa-heart"></i>
-                    <span><b>让他支付</b><em>问他一声，他愿不愿意看命</em></span>
+                    <span><b>让他支付</b></span>
                 </button>
                 <button class="sh-pay ${im.on ? '' : 'off'}" data-pay="intimate">
                     <i class="fas fa-hand-holding-heart"></i>
@@ -239,6 +285,39 @@
             toast('买到了 ' + cur.name);
             closeSheet();
             render();
+            return;
+        }
+
+        if (pay === 'gift') {
+            if (b.me < price) { toast('余额不够，先去钱包补点', 'warning'); return; }
+            if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('me', -price);
+            record('gift');
+            closeSheet();
+            sysMsg(`你给「${partnerName()}」买了「${cur.name}」，${money(price)}，寄到他那儿了`);
+            toast('礼物寄出去了');
+            render();
+            const g = { name: cur.name, emoji: cur.emoji, price: cur.price, id: cur.id };
+            setTimeout(() => {
+                let note = '';
+                if (Math.random() < GIFT_NOTE_CHANCE) {
+                    note = cardLine(60) || '';
+                    if (note) taSays(note);
+                }
+                if (Math.random() < GIFT_KEEP_CHANCE) {
+                    try {
+                        if (window.Treasure) {
+                            window.Treasure.offer({
+                                kind: 'gift',
+                                title: g.name,
+                                emoji: g.emoji,
+                                price: g.price,
+                                note: note,
+                                text: '他收下了你寄的' + g.name
+                            });
+                        }
+                    } catch (e) { }
+                }
+            }, 2500 + Math.random() * 4000);
             return;
         }
 
@@ -297,6 +376,79 @@
         screen.classList.add('sh-hidden');
     }
 
-    window.Shop = { open, close, get orders() { return load().orders; } };
+    /* ---------- 他自己买了送你 ---------- */
+    function taBuyMetaKey() {
+        try { return getStorageKey('taGiftMeta'); } catch (e) { return 'taGiftMeta'; }
+    }
+
+    function taBuyMeta() {
+        try { return JSON.parse(localStorage.getItem(taBuyMetaKey()) || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function saveTaBuyMeta(m) {
+        try { localStorage.setItem(taBuyMetaKey(), JSON.stringify(m)); } catch (e) { }
+    }
+
+    /* 挑一件他买得起的东西，偏向他常买的价位 */
+    function pickAffordable() {
+        const b = bal();
+        const pool = GOODS.filter(g => g.price <= b.ta);
+        if (!pool.length) return null;
+        const cheap = pool.filter(g => g.price <= 300);
+        const from = (cheap.length && Math.random() < 0.72) ? cheap : pool;
+        return pick(from);
+    }
+
+    function taBuy(force) {
+        load();
+        const m = taBuyMeta();
+        if (!force) {
+            if (Date.now() - Number(m.last || 0) < TA_BUY.cooldown) return null;
+        }
+        const g = pickAffordable();
+        if (!g) return null;
+        const b = bal();
+        if (b.ta < g.price) return null;
+
+        if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('ta', -g.price);
+        load();
+        S.orders.unshift({
+            id: 'o' + Date.now().toString(36),
+            name: g.name,
+            price: g.price,
+            pay: 'fromTa',
+            time: Date.now()
+        });
+        S.orders = S.orders.slice(0, 20);
+        save();
+        m.last = Date.now();
+        m.count = Number(m.count || 0) + 1;
+        saveTaBuyMeta(m);
+
+        const note = (Math.random() < TA_BUY.noteChance) ? cardLine(60) : '';
+        taGift(g, note || '看到就给你买了，别嫌贵。');
+        toast('他给你买了 ' + g.name);
+        if (screen && !screen.classList.contains('sh-hidden')) render();
+        return g;
+    }
+
+    function bootTaBuy() {
+        setTimeout(() => {
+            if (Math.random() < TA_BUY.bootChance) taBuy(false);
+        }, TA_BUY.bootDelayMin + Math.random() * (TA_BUY.bootDelayMax - TA_BUY.bootDelayMin));
+        setInterval(() => {
+            if (Math.random() > TA_BUY.tickChance) return;
+            taBuy(false);
+        }, TA_BUY.tickMs);
+    }
+
+    window.Shop = {
+        open,
+        close,
+        taBuy: () => taBuy(true),
+        get orders() { return load().orders; }
+    };
     window.MarketGoods = GOODS;
+
+    bootTaBuy();
 })();

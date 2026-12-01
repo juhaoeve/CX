@@ -81,6 +81,9 @@
                 if (Array.isArray(msgs) && msgs.length) {
                     const last = msgs[msgs.length - 1];
                     rec.last = last.image && !last.text ? '[图片]' : String(last.text || '').replace(/\s+/g, ' ').slice(0, 60);
+                    if (!rec.last && last.special && last.special.kind === 'gift' && last.special.gift) {
+                        rec.last = `[礼物] ${last.special.gift.name || ''}`;
+                    }
                     if (!rec.last && last.type === 'system') rec.last = '系统消息';
                     if (last.timestamp) rec.time = last.timestamp;
                 }

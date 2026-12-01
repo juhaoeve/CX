@@ -15,6 +15,7 @@
         tickChance: 0.18,
         cooldown: 12 * 60 * 1000,
         replyBackChance: 0.45,
+        newReplyChance: 0.5,      // 我主动寄出去之后，他回信的概率
         maxMails: 60
     };
 
@@ -159,13 +160,26 @@
         } catch (e) { }
     }
 
+    /* 字卡句子前面加一个标记，渲染时用它和系统模板句区分开 */
+    const CARD_MARK = '\u0001';
+
+    function stripMark(s) {
+        return String(s == null ? '' : s).replace(/\u0001/g, '');
+    }
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+    }
+
     /* ---------- 写信 ---------- */
     function buildBody() {
         const n = 2 + Math.floor(Math.random() * 2);
         const lines = [pick(OPENINGS)];
         for (let i = 0; i < n; i++) {
             const line = cardLine();
-            if (line) lines.push(line);
+            if (line) lines.push(CARD_MARK + line);
         }
         lines.push(pick(CLOSINGS));
         return lines.join('\n');
@@ -263,6 +277,7 @@
             <div class="mb-head">
                 <button class="mb-back" id="mb-back"><i class="fas fa-chevron-left"></i></button>
                 <div class="mb-title" id="mb-title">邮箱</div>
+                <button class="mb-add mb-write-btn" id="mb-write" title="写邮件"><i class="fas fa-pen"></i></button>
                 <button class="mb-add" id="mb-add"><i class="fas fa-plus"></i></button>
             </div>
             <div class="mb-boxes" id="mb-boxes"></div>
@@ -277,6 +292,31 @@
                     <div class="mb-dialog-btns">
                         <button class="mb-dialog-cancel" id="mb-new-cancel">算了</button>
                         <button class="mb-dialog-ok" id="mb-new-ok">建一个</button>
+                    </div>
+                </div>
+            </div>
+            <div class="mb-mask mb-hidden" id="mb-comp">
+                <div class="mb-dialog mb-comp-dialog">
+                    <div class="mb-dialog-title">写邮件</div>
+                    <div class="mb-comp-label">写给谁</div>
+                    <div class="mb-comp-to" id="mb-comp-to"></div>
+                    <div class="mb-comp-label">标题</div>
+                    <input class="mb-input" id="mb-comp-subject" type="text" maxlength="28" placeholder="想说什么">
+                    <div class="mb-comp-label">正文</div>
+                    <textarea class="mb-textarea mb-comp-body" id="mb-comp-body" rows="5" placeholder="写几句话给他"></textarea>
+                    <div class="mb-dialog-btns">
+                        <button class="mb-dialog-cancel" id="mb-comp-cancel">算了</button>
+                        <button class="mb-dialog-ok" id="mb-comp-send"><i class="fas fa-paper-plane"></i> 寄出去</button>
+                    </div>
+                </div>
+            </div>
+            <div class="mb-mask mb-hidden" id="mb-del">
+                <div class="mb-dialog">
+                    <div class="mb-dialog-title">删掉这个邮箱？</div>
+                    <div class="mb-del-sub" id="mb-del-sub">里面的邮件会一起删掉</div>
+                    <div class="mb-dialog-btns">
+                        <button class="mb-dialog-cancel" id="mb-del-cancel">算了</button>
+                        <button class="mb-dialog-ok" id="mb-del-ok">删掉</button>
                     </div>
                 </div>
             </div>`;
@@ -315,14 +355,49 @@
         screen.querySelector('#mb-boxes').addEventListener('click', (e) => {
             const chip = e.target.closest('[data-box]');
             if (!chip) return;
+            if (lpFired) { lpFired = false; return; }   // 长按弹删除时不要顺带切换
             activeBox = chip.dataset.box;
             view = 'list';
             render();
+        });
+
+        /* 长按邮箱角色 = 删掉这个邮箱 */
+        const boxesEl = screen.querySelector('#mb-boxes');
+        boxesEl.addEventListener('pointerdown', (e) => {
+            const chip = e.target.closest('[data-box]');
+            if (!chip) return;
+            lpBoxId = chip.dataset.box;
+            lpFired = false;
+            clearLp();
+            lpTimer = setTimeout(() => {
+                lpFired = true;
+                askDelBox(lpBoxId);
+            }, 650);
+        });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
+            boxesEl.addEventListener(ev, clearLp);
+        });
+        screen.querySelector('#mb-del-cancel').addEventListener('click', closeDel);
+        screen.querySelector('#mb-del-ok').addEventListener('click', doDelBox);
+        screen.querySelector('#mb-del').addEventListener('click', (e) => {
+            if (e.target.id === 'mb-del') closeDel();
         });
         screen.querySelector('#mb-list').addEventListener('click', (e) => {
             const row = e.target.closest('[data-mail]');
             if (!row) return;
             openMail(row.dataset.mail);
+        });
+        screen.querySelector('#mb-write').addEventListener('click', openComp);
+        screen.querySelector('#mb-comp-cancel').addEventListener('click', closeComp);
+        screen.querySelector('#mb-comp-send').addEventListener('click', sendNew);
+        screen.querySelector('#mb-comp-to').addEventListener('click', (e) => {
+            const c = e.target.closest('[data-to]');
+            if (!c) return;
+            compTo = c.dataset.to;
+            renderCompTo();
+        });
+        screen.querySelector('#mb-comp').addEventListener('click', (e) => {
+            if (e.target.id === 'mb-comp') closeComp();
         });
         return screen;
     }
@@ -370,7 +445,7 @@
                         <em>${fmtTime(m.time)}</em>
                     </div>
                     <div class="mb-row-sub">${m.subject}</div>
-                    <div class="mb-row-abs">${String(m.body || '').replace(/\n/g, ' ').slice(0, 34)}</div>
+                    <div class="mb-row-abs">${esc(stripMark(m.body).replace(/\n/g, ' ').slice(0, 34))}</div>
                 </button>`).join('') : '<div class="mb-empty">这个邮箱还没有邮件</div>'}`;
     }
 
@@ -391,6 +466,18 @@
         render();
     }
 
+    /* 正文逐行渲染：系统自带的模板句浅一点，字卡里的句子是正常深色 */
+    function bodyHTML(body) {
+        const lines = String(body || '').split('\n');
+        if (!lines.length) return '';
+        return lines.map(line => {
+            const isCard = line.charCodeAt(0) === 1;
+            const txt = isCard ? line.slice(1) : line;
+            const cls = isCard ? 'mb-line mb-line-card' : 'mb-line mb-line-sys';
+            return `<div class="${cls}">${esc(txt) || '&nbsp;'}</div>`;
+        }).join('');
+    }
+
     function renderDetail() {
         const viewEl = screen.querySelector('#mb-view');
         const m = S.mails.find(x => x.id === openMailId);
@@ -404,9 +491,9 @@
                 </div>
                 <div class="mb-detail-to">收件人：${m.toName}</div>
                 ${m.kind === 'bill' ? `<div class="mb-bill"><i class="fas fa-receipt"></i>亲密付账单 · ${money(m.meta && m.meta.amount)}</div>` : ''}
-                <div class="mb-detail-body">${String(m.body || '').replace(/</g, '&lt;')}</div>
+                <div class="mb-detail-body">${bodyHTML(m.body)}</div>
                 ${(m.replies || []).length ? `<div class="mb-replies">${m.replies.map(r => `
-                    <div class="mb-reply"><b>${r.fromName}</b><span>${new Date(r.time).toLocaleString('zh-CN')}</span><p>${String(r.body).replace(/</g, '&lt;')}</p></div>`).join('')}</div>` : ''}
+                    <div class="mb-reply"><b>${esc(r.fromName)}</b><span>${new Date(r.time).toLocaleString('zh-CN')}</span><p>${esc(r.body)}</p></div>`).join('')}</div>` : ''}
                 <div class="mb-write">
                     <textarea class="mb-textarea" id="mb-reply-text" rows="3" placeholder="回一封"></textarea>
                     <button class="mb-send" id="mb-reply-send"><i class="fas fa-paper-plane"></i> 发送</button>
@@ -455,7 +542,7 @@
                     fromAddr: m.fromAddr || '',
                     toName: myName(),
                     subject: 'Re: ' + m.subject,
-                    body: (cardLine() || pick(CLOSINGS)),
+                    body: CARD_MARK + (cardLine() || pick(CLOSINGS)),
                     kind: 'mail'
                 });
                 if (screen && !screen.classList.contains('mb-hidden')) render();
@@ -464,6 +551,140 @@
             }, delay);
         } else {
             toast('发出去了');
+        }
+    }
+
+    /* ---------- 长按删除邮箱角色 ---------- */
+    let lpTimer = null;
+    let lpBoxId = '';
+    let lpFired = false;
+    let delBoxId = '';
+
+    function clearLp() {
+        if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    }
+
+    function askDelBox(id) {
+        load();
+        const b = boxOf(id);
+        if (!b) return;
+        if (b.owner === 'me') { toast('自己的邮箱删不掉'); return; }
+        delBoxId = id;
+        const sub = screen.querySelector('#mb-del-sub');
+        if (sub) sub.textContent = `「${b.name.replace(/的邮箱$/, '')}」会连同里面的 ${mailsOf(id).length} 封邮件一起删掉`;
+        screen.querySelector('#mb-del').classList.remove('mb-hidden');
+    }
+
+    function closeDel() {
+        if (!screen) return;
+        screen.querySelector('#mb-del').classList.add('mb-hidden');
+        delBoxId = '';
+    }
+
+    function doDelBox() {
+        if (!delBoxId) return;
+        load();
+        const b = boxOf(delBoxId);
+        if (!b || b.owner === 'me') { closeDel(); return; }
+        S.boxes = S.boxes.filter(x => x.id !== delBoxId);
+        S.mails = S.mails.filter(x => x.boxId !== delBoxId);
+        if (activeBox === delBoxId) {
+            activeBox = (S.boxes[0] || {}).id;
+            view = 'list';
+            openMailId = null;
+        }
+        save();
+        closeDel();
+        render();
+        toast('删掉了');
+    }
+
+    /* ---------- 我主动写邮件给他 ---------- */
+    let compTo = '';
+
+    function taBoxes() {
+        load();
+        return (S.boxes || []).filter(b => b.owner === 'ta');
+    }
+
+    function renderCompTo() {
+        if (!screen) return;
+        const el = screen.querySelector('#mb-comp-to');
+        if (!el) return;
+        const list = taBoxes();
+        if (!compTo || !boxOf(compTo)) compTo = list[0] ? list[0].id : '';
+        el.innerHTML = list.map(b => `
+            <button class="mb-to-chip ${b.id === compTo ? 'active' : ''}" data-to="${b.id}">
+                <i class="fas fa-heart"></i>${b.name.replace(/的邮箱$/, '')}
+            </button>`).join('') || '<div class="mb-comp-none">还没有对方的邮箱</div>';
+    }
+
+    function openComp() {
+        load();
+        build();
+        renderCompTo();
+        const s = screen.querySelector('#mb-comp-subject');
+        const b = screen.querySelector('#mb-comp-body');
+        if (s) s.value = '';
+        if (b) b.value = '';
+        screen.querySelector('#mb-comp').classList.remove('mb-hidden');
+        setTimeout(() => { try { if (b) b.focus(); } catch (e) { } }, 150);
+    }
+
+    function closeComp() {
+        if (!screen) return;
+        const el = screen.querySelector('#mb-comp');
+        if (el) el.classList.add('mb-hidden');
+    }
+
+    function sendNew() {
+        load();
+        const subj = String(screen.querySelector('#mb-comp-subject').value || '').trim();
+        const body = String(screen.querySelector('#mb-comp-body').value || '').trim();
+        if (!body) { toast('正文写两句'); return; }
+        const box = boxOf(compTo) || taBoxes()[0];
+        if (!box) { toast('没有可以寄的邮箱'); return; }
+        const me = S.boxes.find(b => b.id === 'me') || {};
+        const toName = box.name.replace(/的邮箱$/, '');
+        addMail({
+            boxId: box.id,
+            fromName: myName(),
+            fromAddr: me.addr || 'me@chuanxun.mail',
+            toName: toName,
+            subject: subj || '无题',
+            body: body,
+            kind: 'mail',
+            unread: false
+        });
+        closeComp();
+        activeBox = box.id;
+        view = 'list';
+        openMailId = null;
+        render();
+        sysMsg(`你给「${toName}」寄了一封邮件：${subj || '无题'}`);
+        toast('寄出去了');
+        try {
+            if (window.Treasure) window.Treasure.offer({ kind: 'letter', title: '一封邮件 · ' + (subj || '无题'), text: body });
+        } catch (e) { }
+
+        if (Math.random() < CFG.newReplyChance) {
+            const delay = 60000 + Math.random() * 120000;
+            setTimeout(() => {
+                load();
+                const inbox = S.boxes.find(b => b.id === 'me') || S.boxes[0];
+                const back = addMail({
+                    boxId: inbox.id,
+                    fromName: toName,
+                    fromAddr: box.addr,
+                    toName: myName(),
+                    subject: 'Re: ' + (subj || '无题'),
+                    body: (cardLine() || pick(CLOSINGS)),
+                    kind: 'mail'
+                });
+                if (screen && !screen.classList.contains('mb-hidden')) render();
+                sysMsg(`「${back.fromName}」回了你的邮件`);
+                toast('有一封回信');
+            }, delay);
         }
     }
 
@@ -512,6 +733,7 @@
         close,
         pushBill,
         pushNotice,
+        compose: openComp,
         send: () => taSend(true),
         write: () => taSend(false),
         get unread() { load(); return S.mails.filter(m => m.unread).length; },

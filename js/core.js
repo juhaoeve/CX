@@ -1068,6 +1068,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
     }
 
     const _pay = (msg.special && (msg.special.kind === 'transfer' || msg.special.kind === 'redpacket')) ? msg.special : null;
+    const _gift = (msg.special && msg.special.kind === 'gift' && msg.special.gift) ? msg.special.gift : null;
     let messageHTML = '';
     if (msg.recalled) {
         const _recallWho = String(msg.sender && msg.sender !== 'user' ? msg.sender : (settings.partnerName || '对方'))
@@ -1093,6 +1094,17 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
             <button class="pay-act yes" data-pay-act="accept" data-pay-id="${_esc(String(msg.id))}">收下</button>
             <button class="pay-act no" data-pay-act="return" data-pay-id="${_esc(String(msg.id))}">退还</button>
         </div>` : ''}`;
+    } else if (_gift) {
+        const _gEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        messageHTML = `<div class="gift-card">
+            <span class="gift-emoji">${_gEsc(_gift.emoji || '🎁')}</span>
+            <span class="gift-body">
+                <b>${_gEsc(_gift.name || '礼物')}</b>
+                <em>${_gEsc(_gift.from || '对方')}送的 · ¥${Number(_gift.price || 0).toFixed(2)}</em>
+                ${_gift.note ? `<i>${_gEsc(_gift.note)}</i>` : ''}
+            </span>
+            <span class="gift-tag">已寄出</span>
+        </div>`;
     } else if (msg.special && msg.special.card) {
         const _cEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
         const _card = msg.special.card;
@@ -1126,6 +1138,8 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-recalled`;
     } else if (_pay) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-pay`;
+    } else if (_gift) {
+        messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-gift`;
     } else if (msg.special && msg.special.card) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-card`;
     } else if (isImageOnly) {

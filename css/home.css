@@ -5493,3 +5493,618 @@ body.role-swap #swap-btn {
 #ta-card-screen { z-index: 2200; }
 .sh-mask { z-index: 2110; }
 .mb-mask { z-index: 2110; }
+
+/* ===== 亲密付 · 申请提高额度 ===== */
+.im-raise {
+    width: 100%;
+    margin-top: 12px;
+    padding: 10px;
+    border: 1px dashed #dfcdb1;
+    border-radius: 10px;
+    background: #fdf8f0;
+    color: #8a6f4e;
+    font-size: 12px;
+    letter-spacing: 1px;
+    font-family: inherit;
+}
+
+.im-raise i { font-size: 10px; margin-right: 5px; }
+.im-raise:active { background: #f9f1e4; }
+
+/* ===== 存款卡 · 手动改余额 ===== */
+.tc-bal-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tc-bal-edit {
+    font-size: 9px;
+    color: #b7a98f;
+    opacity: .8;
+    padding: 3px 4px;
+}
+
+.tc-edit {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgba(24, 22, 20, .5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.tc-edit.tc-hidden { display: none; }
+
+.tc-edit-box {
+    width: 100%;
+    max-width: 280px;
+    background: #fbf9f5;
+    border-radius: 16px;
+    padding: 16px 15px 13px;
+}
+
+.tc-edit-title {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 14px;
+    color: #3a352e;
+    letter-spacing: 2px;
+}
+
+.tc-edit-sub {
+    font-size: 10.5px;
+    color: #aaa196;
+    margin-top: 5px;
+}
+
+.tc-edit-input {
+    width: 100%;
+    margin-top: 11px;
+    border: 1px solid #e9e2d7;
+    border-radius: 10px;
+    background: #fff;
+    padding: 11px 12px;
+    font-size: 16px;
+    color: #3d382f;
+    outline: none;
+    font-family: inherit;
+    letter-spacing: .5px;
+}
+
+.tc-edit-btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.tc-edit-cancel, .tc-edit-ok {
+    flex: 1;
+    padding: 9px;
+    border: none;
+    border-radius: 10px;
+    font-size: 12px;
+    font-family: inherit;
+}
+
+.tc-edit-cancel { background: #f2ece3; color: #8d857a; }
+.tc-edit-ok { background: #3f3a33; color: #f6f0e6; }
+
+/* ===== 邮箱 · 我主动写 ===== */
+.mb-comp-dialog {
+    max-width: 320px;
+    max-height: 86vh;
+    overflow-y: auto;
+}
+
+.mb-comp-label {
+    font-size: 10.5px;
+    color: #a89f93;
+    letter-spacing: 1px;
+    margin: 10px 0 5px;
+}
+
+.mb-comp-to {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mb-to-chip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid #efe8dd;
+    border-radius: 20px;
+    padding: 6px 11px;
+    background: #fff;
+    color: #7c7368;
+    font-size: 11px;
+    font-family: inherit;
+}
+
+.mb-to-chip i { font-size: 9px; color: #c0b3a0; }
+.mb-to-chip.active { background: #3f3a33; color: #f4eee4; border-color: #3f3a33; }
+.mb-to-chip.active i { color: #d9c9b0; }
+.mb-comp-none { font-size: 11px; color: #aaa196; }
+
+.mb-comp-dialog .mb-input { margin-top: 0; }
+
+.mb-comp-body {
+    resize: none;
+    line-height: 1.85;
+    font-family: inherit;
+}
+
+/* ===== 商城 · 给他买 ===== */
+.sh-pay.gift { background: #fdf6ee; }
+.sh-pay.gift i { background: #fbeade; color: #c07f52; }
+.sh-order-pay.gift { color: #b1695f; }
+
+/* ===== 最珍贵的宝贝 ===== */
+#treasure-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 1600;
+    background: #f7f4ef;
+    display: flex;
+    flex-direction: column;
+}
+
+#treasure-screen.tr-hidden { display: none; }
+
+.tr-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid #efe9e0;
+    flex: 0 0 auto;
+}
+
+.tr-back {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .04);
+    color: #6d655b;
+    font-size: 12px;
+    flex: 0 0 auto;
+}
+
+.tr-title {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 14.5px;
+    letter-spacing: 2px;
+    color: #3f3a33;
+}
+
+.tr-sub {
+    font-size: 10px;
+    color: #aaa196;
+    margin-top: 2px;
+    letter-spacing: .5px;
+}
+
+.tr-count {
+    margin-left: auto;
+    font-size: 10.5px;
+    color: #b58f6a;
+    background: #f6efe3;
+    border-radius: 20px;
+    padding: 3px 9px;
+    min-width: 22px;
+    text-align: center;
+}
+
+.tr-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px 28px;
+}
+
+.tr-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+}
+
+.tr-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    border: none;
+    background: #fff;
+    border-radius: 14px;
+    padding: 11px 11px 10px;
+    text-align: left;
+    box-shadow: 0 1px 8px rgba(120, 100, 76, .06);
+    font-family: inherit;
+    overflow: hidden;
+}
+
+.tr-card:active { background: #fdfaf5; }
+
+.tr-thumb-img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #f2ede5;
+}
+
+.tr-thumb-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.tr-thumb-emoji {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 9px;
+    background: linear-gradient(150deg, #fbf4e9, #f3e7d5);
+    font-size: 30px;
+    color: #c3a480;
+}
+
+.tr-card-kind {
+    font-size: 9px;
+    color: #b8a894;
+    letter-spacing: 1px;
+}
+
+.tr-card-title {
+    font-size: 12px;
+    color: #3d382f;
+    line-height: 1.5;
+}
+
+.tr-card-time {
+    font-size: 9px;
+    color: #b5aca0;
+}
+
+.tr-card-note {
+    margin-top: 2px;
+    font-size: 10px;
+    color: #8a7a63;
+    line-height: 1.65;
+    background: #fbf7f0;
+    border-radius: 8px;
+    padding: 5px 7px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.tr-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 46px 12px;
+}
+
+.tr-empty i {
+    display: block;
+    font-size: 26px;
+    color: #dcccb0;
+    margin-bottom: 13px;
+}
+
+.tr-empty div { font-size: 12.5px; color: #8d8579; }
+.tr-empty em {
+    display: block;
+    margin-top: 7px;
+    font-size: 10.5px;
+    line-height: 1.85;
+    color: #b3aa9e;
+    font-style: normal;
+}
+
+.tr-view {
+    position: fixed;
+    inset: 0;
+    z-index: 1620;
+    background: rgba(30, 27, 24, .62);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+}
+
+.tr-view.tr-hidden { display: none; }
+
+.tr-view-box {
+    position: relative;
+    width: 100%;
+    max-width: 340px;
+    max-height: 88vh;
+    overflow-y: auto;
+    background: #fbf9f5;
+    border-radius: 18px;
+    padding: 16px 15px 14px;
+}
+
+.tr-view-close {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .05);
+    color: #7a7269;
+    font-size: 11px;
+}
+
+.tr-view-kind {
+    font-size: 10px;
+    color: #b8a894;
+    letter-spacing: 2px;
+}
+
+.tr-full-img {
+    width: 100%;
+    border-radius: 12px;
+    margin-top: 10px;
+    display: block;
+}
+
+.tr-full-text {
+    margin-top: 10px;
+    font-size: 12.5px;
+    line-height: 2;
+    color: #4a443b;
+}
+
+.tr-full-gift {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 0 2px;
+}
+
+.tr-full-gift span { font-size: 52px; line-height: 1; }
+.tr-full-gift b { font-size: 14px; color: #3a352e; font-weight: 500; letter-spacing: 1px; }
+.tr-full-gift em { font-size: 12px; color: #a08e73; font-style: normal; }
+
+.tr-view-note {
+    margin-top: 12px;
+    font-size: 11.5px;
+    color: #7d6a52;
+    background: #f6efe2;
+    border-radius: 10px;
+    padding: 9px 11px;
+    line-height: 1.85;
+}
+
+.tr-view-note i { font-size: 9px; color: #c9b393; margin-right: 6px; }
+
+.tr-view-time {
+    margin-top: 10px;
+    font-size: 9.5px;
+    color: #b5aca0;
+    text-align: right;
+}
+
+@media (max-width: 340px) {
+    .tr-title { font-size: 13px; letter-spacing: 1px; }
+    .tr-card { padding: 9px 9px 8px; }
+    .tr-thumb-emoji { font-size: 26px; }
+    .tr-card-title { font-size: 11.5px; }
+}
+
+/* ===== v1211u：存款卡标签 ===== */
+.tc-flow-head { gap: 8px; }
+
+.tc-tags-btn {
+    margin-left: auto;
+    border: 1px solid #e7dcc9;
+    border-radius: 20px;
+    background: #fdf8f0;
+    color: #9b8062;
+    font-size: 10.5px;
+    padding: 4px 10px;
+    letter-spacing: .5px;
+    font-family: inherit;
+}
+
+.tc-tags-btn i { font-size: 9px; margin-right: 3px; }
+
+.tc-tags-box { max-width: 320px; max-height: 86vh; overflow-y: auto; }
+
+.tc-tag-sec { margin-top: 12px; }
+
+.tc-tag-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    color: #9a9083;
+    letter-spacing: 1px;
+    margin-bottom: 7px;
+}
+
+.tc-tag-head i { font-size: 8px; color: #c0ab90; }
+
+.tc-tag-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.tc-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #f5efe5;
+    color: #6f6455;
+    border-radius: 20px;
+    padding: 5px 8px 5px 11px;
+    font-size: 11px;
+    letter-spacing: .5px;
+}
+
+.tc-tag-x {
+    border: none;
+    background: transparent;
+    color: #b7a894;
+    font-size: 8px;
+    padding: 2px;
+    line-height: 1;
+}
+
+.tc-tag-add { margin-top: 14px; }
+
+.tc-tag-input { margin-top: 0; font-size: 13px; }
+
+.tc-tag-dir {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.tc-tag-dir-btn {
+    flex: 1;
+    border: 1px solid #e9e1d4;
+    border-radius: 9px;
+    background: #fff;
+    color: #8d857a;
+    font-size: 11.5px;
+    padding: 7px;
+    font-family: inherit;
+}
+
+.tc-tag-dir-btn.active { background: #3f3a33; color: #f6f0e6; border-color: #3f3a33; }
+
+/* ===== v1211u：邮箱系统句变浅 ===== */
+.mb-detail-body { white-space: normal; }
+
+.mb-line { margin: 0; }
+.mb-line-sys { color: #b6ada1; font-size: 12.5px; }
+.mb-line-card { color: #403a32; font-size: 13px; }
+
+.mb-del-sub {
+    font-size: 11.5px;
+    color: #a49b8e;
+    line-height: 1.8;
+}
+
+/* ===== v1211u：商城「他送的」订单标签 ===== */
+.sh-order-pay.fromTa { color: #6f7f96; background: #eef2f7; }
+
+/* ===== v1211u：主页小组件背景调亮 ===== */
+.hs-hero.hs-hero-has-img .hs-hero-bg {
+    filter: brightness(1.1) saturate(1.03);
+}
+
+.hs-hero.hs-hero-has-img::after {
+    background: linear-gradient(180deg,
+        rgba(255, 255, 255, .04) 0%,
+        rgba(20, 16, 14, .03) 55%,
+        rgba(20, 16, 14, .13) 100%);
+}
+
+/* 背景图上白字再收一点，避免发虚 */
+.hs-hero.hs-hero-has-img .hs-names b,
+.hs-hero.hs-hero-has-img .hs-days,
+.hs-hero.hs-hero-has-img .hs-days-label,
+.hs-hero.hs-hero-has-img .hs-days-num,
+.hs-hero.hs-hero-has-img .hs-days-sub,
+.hs-hero.hs-hero-has-img .hs-days-tip {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .52), 0 2px 9px rgba(0, 0, 0, .38);
+}
+
+/* ===== v1211v：聊天里的礼物卡 ===== */
+.message-gift {
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+
+.gift-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 252px;
+    padding: 11px 12px;
+    border-radius: 16px;
+    background: linear-gradient(150deg, #fdf8f1, #f8eee2);
+    border: 1px solid rgba(190, 150, 110, .26);
+    box-shadow: 0 6px 16px rgba(150, 110, 70, .09);
+}
+
+.gift-emoji {
+    flex: 0 0 42px;
+    width: 42px;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px rgba(190, 150, 110, .16);
+}
+
+.gift-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.gift-body b {
+    font-size: 13px;
+    font-weight: 600;
+    color: #4a4037;
+}
+
+.gift-body em {
+    font-style: normal;
+    font-size: 10.5px;
+    color: #a68f78;
+}
+
+.gift-body i {
+    font-style: normal;
+    font-size: 11px;
+    line-height: 1.55;
+    color: #7d6a58;
+}
+
+.gift-tag {
+    align-self: center;
+    font-size: 9.5px;
+    color: #b08b5e;
+    background: #fff;
+    border: 1px solid rgba(190, 150, 110, .3);
+    border-radius: 20px;
+    padding: 3px 7px;
+    white-space: nowrap;
+}
+
+
+/* ===== v1211x：钱包发送按钮高度（删掉提示语后按钮被压扁） ===== */
+#wallet-sheet .wx-send {
+    height: 40px;
+    display: flex;
+    align-items: center;
+}
+
+#wallet-sheet .rs-hint {
+    margin-top: 10px;
+}
