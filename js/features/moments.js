@@ -40,8 +40,31 @@
         return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`;
     }
 
+    const avatarCache = { ta: '', me: '' };
+
     function avatarOf(author) {
-        return author === 'ta' ? (settings.partnerAvatar || '') : (settings.myAvatar || '');
+        const who = author === 'ta' ? 'ta' : 'me';
+        if (avatarCache[who]) return avatarCache[who];
+        // settings 里有时没有，退回聊天界面正在用的那张
+        try {
+            const live = author === 'ta' ? (settings.partnerAvatar || '') : (settings.myAvatar || '');
+            if (live) return live;
+        } catch (e) { }
+        const el = document.querySelector(author === 'ta' ? '#partner-avatar img' : '#my-avatar img');
+        return el ? el.src : '';
+    }
+
+    // 头像存在 localforage 里（和聊天用的是同一份）
+    function loadAvatars() {
+        try {
+            const pTa = localforage.getItem(getStorageKey('partnerAvatar'));
+            const pMe = localforage.getItem(getStorageKey('myAvatar'));
+            Promise.all([pTa, pMe]).then(v => {
+                avatarCache.ta = v[0] || '';
+                avatarCache.me = v[1] || '';
+                renderList();
+            }).catch(() => { });
+        } catch (e) { }
     }
 
     function nameOf(author) {
@@ -466,6 +489,7 @@
         bindOnce();
         await load();
         renderList();
+        loadAvatars();
         renderThumbs();
         refreshSendState();
         sheet.classList.remove('mm-hidden');

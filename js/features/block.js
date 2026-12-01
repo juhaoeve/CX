@@ -9,7 +9,10 @@
         taBlockMinMsgs: 8,          // 聊过这么多次才会拉黑
         taUnblockTick: 0.30,        // 他隔一会儿自己放出来的概率
         taUnblockAfter: 12 * 60 * 1000,
-        askUnblockChance: 0.55      // 我去问他能不能解开
+        askUnblockChance: 0.55,     // 我去问他能不能解开
+        taBegAfter: 3 * 60 * 1000,  // 我拉黑他之后，隔 3 分钟他才开始求
+        taBegChance: 0.28,          // 每 5 分钟掷一次
+        taBegLimit: 3               // 最多求三次
     };
 
     var TA_BLOCK_LINES = [
@@ -21,6 +24,12 @@
         '……算了，你发吧。',
         '行吧，我把你放出来了。',
         '刚才是我脾气不好。'
+    ];
+    var TA_BEG_LINES = [
+        '……我错了，能不能把我放出来。',
+        '别拉黑了，我以后注意。',
+        '手机还我，我保证不闹了。',
+        '我知道错了，就这一次。'
     ];
 
     var S = null;
@@ -38,7 +47,7 @@
     function load() {
         var k = storeKey();
         if (S && S.__key === k) return S;
-        S = { byMe: false, byTa: false, atMe: 0, atTa: 0, asked: 0, __key: k };
+        S = { byMe: false, byTa: false, atMe: 0, atTa: 0, asked: 0, beg: 0, begAt: 0, __key: k };
         if (k) {
             try {
                 var raw = localStorage.getItem(k);
@@ -49,6 +58,8 @@
                     S.atMe = Number(o.atMe) || 0;
                     S.atTa = Number(o.atTa) || 0;
                     S.asked = Number(o.asked) || 0;
+                    S.beg = Number(o.beg) || 0;
+                    S.begAt = Number(o.begAt) || 0;
                 }
             } catch (e) { }
         }
@@ -65,7 +76,8 @@
         try {
             var o = load();
             localStorage.setItem(k, JSON.stringify({
-                byMe: o.byMe, byTa: o.byTa, atMe: o.atMe, atTa: o.atTa, asked: o.asked
+                byMe: o.byMe, byTa: o.byTa, atMe: o.atMe, atTa: o.atTa, asked: o.asked,
+                beg: o.beg || 0, begAt: o.begAt || 0
             }));
         } catch (e) { }
     }
@@ -218,7 +230,7 @@
                     label: '拉黑他', primary: true, run: function () {
                         var st = load();
                         if (st.byMe) return;
-                        st.byMe = true; st.atMe = Date.now(); save();
+                        st.byMe = true; st.atMe = Date.now(); st.beg = 0; st.begAt = 0; save();
                         sysText('你把「' + partnerName() + '」拉黑了');
                         renderBar();
                     }
@@ -230,7 +242,7 @@
     function unblockByMe() {
         var s = load();
         if (!s.byMe) return;
-        s.byMe = false; s.atMe = 0; save();
+        s.byMe = false; s.atMe = 0; s.beg = 0; s.begAt = 0; save();
         sysText('你把「' + partnerName() + '」从黑名单里放出来了');
         renderBar();
         toast('已解除拉黑');
@@ -276,6 +288,27 @@
             taSay(pick(TA_UNBLOCK_LINES));
             sysText('「' + partnerName() + '」把你放出来了');
         }, 600);
+    }
+
+    /* 我拉黑他之后，他过一会儿会来求我放他出来 */
+    function taBegsUnblock() {
+        var s = load();
+        if (!s.byMe) return false;
+        if ((Number(s.beg) || 0) >= CFG.taBegLimit) return false;
+        var since = Math.max(Number(s.atMe) || 0, Number(s.begAt) || 0);
+        if (Date.now() - since < CFG.taBegAfter) return false;
+        if (Math.random() > CFG.taBegChance) return false;
+
+        s.beg = (Number(s.beg) || 0) + 1;
+        s.begAt = Date.now();
+        save();
+
+        setTimeout(function () { taSay(pick(TA_BEG_LINES)); }, 300);
+        setTimeout(function () {
+            sysText('「' + partnerName() + '」在求你把他放出来 —— 点上面的「解除」');
+            renderBar();
+        }, 1800);
+        return true;
     }
 
     /* ---------------- 拦截发送 ---------------- */
@@ -326,6 +359,7 @@
             if (n >= CFG.taBlockMinMsgs && Math.random() < CFG.taBlockTick) taBlocksMe();
             return;
         }
+        if (s.byMe) { taBegsUnblock(); return; }
         if (s.byTa && Date.now() - s.atTa > CFG.taUnblockAfter && Math.random() < CFG.taUnblockTick) {
             taUnblocksMe();
         }
@@ -372,6 +406,7 @@
         unblock: unblockByMe,
         taBlock: taBlocksMe,
         taUnblock: taUnblocksMe,
+        taBeg: taBegsUnblock,
         isBlocked: blocked,
         state: function () { return load(); }
     };

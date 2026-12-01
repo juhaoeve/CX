@@ -1110,14 +1110,21 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         const _card = msg.special.card;
         const _cardDone = msg.special.state && msg.special.state !== 'pending';
         const _opts = Array.isArray(_card.options) ? _card.options : [];
+        const _taPick = !!_card.taPick;
+        const _picked = typeof _card.picked === 'number' ? _card.picked : -1;
+        const _optsHTML = (_taPick && _opts.length)
+            ? `<div class="act-card-opts">${_opts.map((o, i) => `<div class="act-card-opt${_picked === i ? ' is-picked' : ''}"><span class="act-card-key">${String.fromCharCode(65 + i)}</span><span>${_cEsc(typeof o === 'string' ? o : (o.label || ''))}</span></div>`).join('')}</div>`
+            : '';
         messageHTML = `<div class="act-card ${_cardDone ? 'act-card-done' : ''}">
-            <div class="act-card-head"><i class="fas ${_cardDone ? 'fa-circle-check' : 'fa-triangle-exclamation'}"></i>${_cEsc(_card.title || '')}</div>
-            <div class="act-card-text">${_cEsc(_card.text || '')}</div>
-            ${_cardDone
-                ? `<div class="act-card-res">${_cEsc(_card.result || msg.special.state)}</div>`
-                : (_opts.length
-                    ? `<div class="act-card-btns">${_opts.map(o => `<button class="act-card-btn ${o.tone || ''}" data-card-act="${_cEsc(o.v)}" data-card-id="${_cEsc(String(msg.id))}">${_cEsc(o.label)}</button>`).join('')}</div>`
-                    : `<div class="act-card-wait">等待对方回应…</div>`)}
+            <div class="act-card-head"><i class="fas ${_cardDone ? 'fa-circle-check' : (_taPick ? 'fa-circle-question' : 'fa-triangle-exclamation')}"></i>${_cEsc(_card.title || '')}</div>
+            ${_card.text ? `<div class="act-card-text">${_cEsc(_card.text)}</div>` : ''}
+            ${_taPick
+                ? (_optsHTML + (_cardDone && _card.result ? `<div class="act-card-res">${_cEsc(_card.result)}</div>` : ''))
+                : (_cardDone
+                    ? (_card.result ? `<div class="act-card-res">${_cEsc(_card.result)}</div>` : '')
+                    : (_opts.length
+                        ? `<div class="act-card-btns">${_opts.map(o => `<button class="act-card-btn ${o.tone || ''}" data-card-act="${_cEsc(o.v)}" data-card-id="${_cEsc(String(msg.id))}">${_cEsc(o.label)}</button>`).join('')}</div>`
+                        : `<div class="act-card-wait">等待对方回应…</div>`))}
         </div>`;
     } else if (msg.replyTo) {
         const repliedText = msg.replyTo.text || (msg.replyTo.image ? '🖼 图片' : '[消息]');

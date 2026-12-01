@@ -376,18 +376,6 @@
                     </div>
                 </div>
 
-                <div class="hs-widget hs-steps" id="hs-steps-widget" title="看看今天走了多少步">
-                    <div class="hs-w-ic"><i class="fas fa-shoe-prints"></i></div>
-                    <div class="hs-w-main">
-                        <div class="hs-w-title">今日步数 · <span id="hs-steps-name">梦角</span></div>
-                        <div class="hs-w-big"><b data-ht="steps-ta">0</b><span>步</span></div>
-                    </div>
-                    <div class="hs-w-side">
-                        <em data-ht="steps-me">我 0</em>
-                        <i class="fas fa-chevron-right"></i>
-                    </div>
-                </div>
-
                 <div class="hs-widget hs-care" id="hs-care-widget">
                     <button class="hs-care-row" id="hs-care-water">
                         <span class="hs-care-ic"><i class="fas fa-mug-hot"></i></span>
@@ -398,6 +386,15 @@
                         <span class="hs-care-ic"><i class="fas fa-utensils"></i></span>
                         <span class="hs-care-main"><b>吃饭</b><em data-ht="meal">--</em></span>
                     </button>
+                </div>
+
+                <div class="hs-duo" id="hs-duo">
+                    <button class="hs-square" id="hs-steps-widget" title="看看今天走了多少步">
+                        <span class="hs-sq-top"><i class="fas fa-shoe-prints"></i><em>今日步数</em></span>
+                        <span class="hs-sq-big"><b data-ht="steps-ta">0</b><i>步</i></span>
+                        <span class="hs-sq-sub"><span data-ht="steps-me">我 0</span><i class="fas fa-chevron-right"></i></span>
+                    </button>
+                    <!-- 对方状态的小方块由 work-view.js 插进来 -->
                 </div>
 
                 <div class="hs-pager" id="hs-pager">

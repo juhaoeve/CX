@@ -928,15 +928,22 @@
         const water = document.querySelector('[data-ht="water"]');
         if (water) {
             water.textContent = st.cfg.waterOn
-                ? `第 ${st.cups} 杯 · 还有 ${minutesToClock(st.waterLeft)}`
+                ? `第 ${st.cups} 杯 · 还有 ${shortSpan(st.waterLeft)}`
                 : '喝水提醒已关';
         }
         const meal = document.querySelector('[data-ht="meal"]');
         if (meal) {
             meal.textContent = st.cfg.mealOn
-                ? `${st.nextMeal.time} · 还有 ${minutesToClock(st.nextMeal.at - Date.now())}`
+                ? `${st.nextMeal.time} · 还有 ${shortSpan(st.nextMeal.at - Date.now())}`
                 : '吃饭提醒已关';
         }
+    }
+
+    // 小方块里放不下「12 小时 42 分后」，压成 12h42m
+    function shortSpan(ms) {
+        const m = Math.max(0, Math.round(ms / 60000));
+        const h = Math.floor(m / 60);
+        return h > 0 ? `${h}h${m % 60}m` : `${m}m`;
     }
 
     function boot() {

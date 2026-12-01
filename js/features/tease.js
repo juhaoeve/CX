@@ -21,6 +21,7 @@
         taDodgeChance: 0.35,    // 我扔过去时，对方 35% 概率躲开
         meDodgeChance: 0.6,     // 他扔回来时，我点躲开有 60% 概率真躲掉
         warnIgnoreAngry: 0.5,   // 无视警告之后对方生气的概率
+        warnIgnoreCountdown: 0.55, // 无视之后先来一轮 3-2-1 再问一遍的概率
         warnLockChance: 0.6,    // 生气之后再锁屏的概率
         warnLockSeconds: 30
     };
@@ -374,6 +375,54 @@
         lock: ['没收手机。', '求饶也没用，锁屏。', '明天再聊，现在放下。', '说了不听，那就我收着。']
     };
 
+    /* ---------- 3 · 2 · 1 倒数 ---------- */
+    function showCountdown(done) {
+        const el = document.createElement('div');
+        el.className = 'tc-count';
+        el.innerHTML = '<div class="tc-count-card"><b id="tc-count-num">3</b></div>';
+        document.body.appendChild(el);
+        const num = el.querySelector('#tc-count-num');
+        let n = 3;
+        const step = () => {
+            num.textContent = String(n);
+            num.style.animation = 'none';
+            void num.offsetWidth;
+            num.style.animation = '';
+            if (n === 1) {
+                setTimeout(() => {
+                    el.remove();
+                    if (typeof done === 'function') done();
+                }, 780);
+                return;
+            }
+            n--;
+            setTimeout(step, 780);
+        };
+        step();
+    }
+
+    /* 倒数之后他再问一遍：休息就放过，不休息就锁 */
+    function resolveRest(msg, act) {
+        if (act === 'rest-yes') {
+            msg.special.state = 'agree';
+            msg.special.card.result = '你答应去休息了，他没再为难你';
+            refresh();
+            setTimeout(() => taSay(cardLine(40) || '乖，睡吧。'), 700 + Math.random() * 500);
+            return;
+        }
+        msg.special.state = 'refuse';
+        msg.special.card.result = '你说不休息，他把手机锁了';
+        refresh();
+        setTimeout(() => taSay(cardLine(40) || '那就锁着。'), 600 + Math.random() * 500);
+        setTimeout(() => {
+            addSys(`「${partnerName()}」把你的手机锁了`);
+            refresh();
+            if (window.PatrolMe && typeof window.PatrolMe.lock === 'function') {
+                window.PatrolMe.lock(CFG.warnLockSeconds);
+            }
+        }, 1500);
+    }
+
     function resolveWarn(msg, act) {
         const kind = 'lock';
         if (act === 'plead') {
@@ -405,6 +454,25 @@
             msg.special.card.result = '你选择了无视';
             refresh();
             setTimeout(() => {
+                // 先来一轮 3-2-1：倒数完再问一遍休不休息
+                if (Math.random() < CFG.warnIgnoreCountdown) {
+                    taSay(cardLine(30) || '行。');
+                    setTimeout(() => {
+                        showCountdown(() => {
+                            addTaCard({
+                                title: '休息吗',
+                                head: 'lock',
+                                text: `「${partnerName()}」又问了你一遍：现在去休息吗？`,
+                                options: [
+                                    { v: 'rest-yes', label: '休息', tone: 'yes' },
+                                    { v: 'rest-no', label: '不休息', tone: 'no' }
+                                ]
+                            });
+                            refresh();
+                        });
+                    }, 700);
+                    return;
+                }
                 const angry = Math.random() < CFG.warnIgnoreAngry;
                 if (!angry) {
                     taSay(cardLine(40) || '算了。');
@@ -520,7 +588,7 @@
         if (!btn) return;
         const act = btn.dataset.cardAct;
         const id = btn.dataset.cardId;
-        if (!['plead', 'ignore', 'clean-yes', 'clean-no', 'dodge', 'take'].includes(act)) return;
+        if (!['plead', 'ignore', 'clean-yes', 'clean-no', 'dodge', 'take', 'rest-yes', 'rest-no'].includes(act)) return;
         e.preventDefault();
         e.stopPropagation();
         const msg = findMsg(id);
@@ -529,6 +597,8 @@
             resolveThrow(msg, act);
         } else if (act === 'plead' || act === 'ignore') {
             resolveWarn(msg, act);
+        } else if (act === 'rest-yes' || act === 'rest-no') {
+            resolveRest(msg, act);
         } else if (act === 'clean-yes') {
             getState().me = { tomato: 0, poop: 0, egg: 0, snowball: 0 };
             saveState();
@@ -582,6 +652,8 @@
         maybeWarn,
         renderAll,
         openMenu,
+        countdown: showCountdown,
+        cfg: CFG,
         get state() { return Object.assign({}, getState()); }
     };
 })();

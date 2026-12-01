@@ -272,12 +272,11 @@
                         } catch (e) { }
                     }, 900);
                 }
-                setTimeout(() => { taLine(pick(cfg.ok)); }, 700);
             } else {
                 cardFromPartner({
                     title: '查岗被拒绝',
-                    text: `「${name}」没有同意你查${cfg.label}。`,
-                    result: 'TA 说：' + pick(REFUSE)
+                    text: '',
+                    result: `「${name}」拒绝了`
                 }, 'refused');
             }
         }, rand(2000, 4200));
@@ -348,15 +347,14 @@
             if (pass) {
                 cardFromPartner({
                     title: cfg.cardTitle,
-                    text: pick(cfg.items),
-                    result: `「${name}」答应了，这就${cfg.label}`
+                    text: '',
+                    result: `「${name}」同意了`
                 }, 'pass');
-                setTimeout(() => { taLine(pick(cfg.ok)); }, 700);
             } else {
                 cardFromPartner({
                     title: cfg.refuseTitle,
-                    text: `「${name}」没答应。`,
-                    result: 'TA 说：' + pick(cfg.refuse)
+                    text: '',
+                    result: `「${name}」拒绝了`
                 }, 'refused');
             }
         }, rand(1800, 3600));
