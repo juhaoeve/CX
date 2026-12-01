@@ -23,7 +23,6 @@
     const GAMES = {
         gomoku: { name: '五子棋', icon: 'fa-th', desc: '十五路棋盘，先连成五子的人赢' },
         ttt: { name: '井字棋', icon: 'fa-hashtag', desc: '三格连线，一局只要几步' },
-        fly: { name: '飞行棋', icon: 'fa-dice', desc: '绕场一圈，先飞完的人赢 · 可多人' },
         draw: { name: '一起画画', icon: 'fa-palette', desc: '一块画布，一人轮着添几笔' }
     };
 
@@ -1041,52 +1040,142 @@
         setTimeout(() => { if (artTurn === 'ta' && artBusy) partnerDraw(); }, 420 + Math.random() * 380);
     }
 
-    function partnerDraw() {
-        if (!ctx || !canvas) return;
-        const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
-        const paths = shape.make();
-        const w = canvas.width, h = canvas.height;
-        const size = Math.min(w, h) * (0.56 + Math.random() * 0.2);
-        const cx = w * (0.34 + Math.random() * 0.32);
-        const cy = h * (0.36 + Math.random() * 0.26);
+    /* ---------- 他画的时候：随手乱涂 + 偶尔写几个字 ---------- */
+    let lastArtTalkAt = 0;
+    const ART_TALK_GAP = 11000;          // 画布下面的话，至少隔 11 秒才冒一句
+    const ART_WORDS = ['想你', '我在', '哈哈', '嗯', '好', '嘿嘿', '？', '哦', '在吗', '画不动'];
+    const ART_GARBLES = ['哈哈哈', '嘿嘿嘿', '嗯……', '啊啊啊', '呜', '咦'];
 
+    function artSay(text, chance) {
+        if (!text) return;
+        if (chance != null && Math.random() >= chance) return;
+        const now = Date.now();
+        if (now - lastArtTalkAt < ART_TALK_GAP) return;
+        lastArtTalkAt = now;
+        pushBubble(text);
+    }
+
+    function pickWord() {
+        const r = Math.random();
+        if (r < 0.25) return ART_GARBLES[Math.floor(Math.random() * ART_GARBLES.length)];
+        return ART_WORDS[Math.floor(Math.random() * ART_WORDS.length)];
+    }
+
+    /* 随手涂：几条不规矩的线，方向一直在偏 */
+    function doodleSeq(w, h) {
+        const out = [];
+        const strokes = 1 + Math.floor(Math.random() * 3);
+        for (let s = 0; s < strokes; s++) {
+            const n = 12 + Math.floor(Math.random() * 26);
+            let x = w * (0.16 + Math.random() * 0.68);
+            let y = h * (0.18 + Math.random() * 0.64);
+            let ang = Math.random() * Math.PI * 2;
+            const stepW = w * (0.018 + Math.random() * 0.03);
+            const stepH = h * (0.018 + Math.random() * 0.03);
+            for (let i = 0; i < n; i++) {
+                out.push({ x: x, y: y, brk: i === 0, lw: 0.8 + Math.random() * 0.9 });
+                ang += (Math.random() - 0.5) * 1.1;
+                x += Math.cos(ang) * stepW + (Math.random() - 0.5) * 2;
+                y += Math.sin(ang) * stepH + (Math.random() - 0.5) * 2;
+                x = Math.max(w * 0.05, Math.min(w * 0.95, x));
+                y = Math.max(h * 0.05, Math.min(h * 0.95, y));
+            }
+        }
+        return out;
+    }
+
+    /* 形状路线：每个点也抖一下，画出来就不那么工整 */
+    function shapeSeq(shape, w, h) {
+        const paths = shape.make();
+        const size = Math.min(w, h) * (0.5 + Math.random() * 0.26);
+        const cx = w * (0.32 + Math.random() * 0.36);
+        const cy = h * (0.34 + Math.random() * 0.3);
+        const jit = size * 0.022;
         const seq = [];
         paths.forEach(path => {
             path.forEach((pt, i) => {
                 seq.push({
-                    x: cx + (pt[0] - 0.5) * size,
-                    y: cy + (pt[1] - 0.5) * size,
-                    brk: i === 0
+                    x: cx + (pt[0] - 0.5) * size + (Math.random() - 0.5) * jit * 2,
+                    y: cy + (pt[1] - 0.5) * size + (Math.random() - 0.5) * jit * 2,
+                    brk: i === 0,
+                    lw: 0.9 + Math.random() * 0.6
                 });
             });
         });
+        return seq;
+    }
+
+    /* 在画布上歪着写几个字 */
+    function drawWord(word, w, h) {
+        if (!word || !ctx) return;
+        ctx.save();
+        ctx.translate(w * (0.2 + Math.random() * 0.6), h * (0.24 + Math.random() * 0.52));
+        ctx.rotate((Math.random() - 0.5) * 0.55);
+        const fs = Math.min(w, h) * (0.085 + Math.random() * 0.075);
+        ctx.font = fs + 'px "Ma Shan Zheng", "Kaiti SC", KaiTi, "STKaiti", serif';
+        ctx.fillStyle = taInk();
+        ctx.globalAlpha = 0.62 + Math.random() * 0.24;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const chars = Array.from(String(word)).slice(0, 5);
+        const step = fs * (1.02 + Math.random() * 0.12);
+        let ox = -(chars.length - 1) * step / 2;
+        chars.forEach(ch => {
+            ctx.save();
+            ctx.translate(ox, (Math.random() - 0.5) * fs * 0.28);
+            ctx.rotate((Math.random() - 0.5) * 0.22);
+            ctx.fillText(ch, 0, 0);
+            ctx.restore();
+            ox += step;
+        });
+        ctx.restore();
+    }
+
+    function partnerDraw() {
+        if (!ctx || !canvas) return;
+        const w = canvas.width, h = canvas.height;
+        const useShape = Math.random() < 0.32;
+        const shape = useShape ? SHAPES[Math.floor(Math.random() * SHAPES.length)] : null;
+        const seq = useShape ? shapeSeq(shape, w, h) : doodleSeq(w, h);
         if (!seq.length) { finishPartner(''); return; }
 
-        if (Math.random() < 0.5) {
-            const line = strictCardLine(40);
-            if (line) pushBubble(line);
-        }
+        /* 画的时候偶尔掺几个字，和线条叠在一起 */
+        const words = [];
+        const wordN = Math.random() < 0.45 ? (Math.random() < 0.35 ? 2 : 1) : 0;
+        for (let i = 0; i < wordN; i++) words.push(pickWord());
 
-        ctx.strokeStyle = taInk();
-        ctx.lineWidth = Math.max(1.4, 2.2 * pxScale());
+        artSay(strictCardLine(40), 0.25);
+
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
+        ctx.strokeStyle = taInk();
 
         let i = 0;
         let raf = 0;
-        const dur = 1700 + Math.random() * 1600 + seq.length * 2;
+        const dur = 1500 + Math.random() * 1900 + seq.length * 2;
         const t0 = performance.now();
         const frame = (now) => {
             const p = Math.min(1, (now - t0) / dur);
             const target = Math.floor(p * seq.length);
             while (i < target) {
                 const it = seq[i];
-                if (it.brk) { ctx.beginPath(); ctx.moveTo(it.x, it.y); }
-                else { ctx.lineTo(it.x, it.y); ctx.stroke(); }
+                if (it.brk) {
+                    ctx.beginPath();
+                    ctx.moveTo(it.x, it.y);
+                } else {
+                    ctx.lineWidth = Math.max(1.1, 2.1 * pxScale() * (it.lw || 1));
+                    ctx.lineTo(it.x, it.y);
+                    ctx.stroke();
+                }
                 i++;
             }
+            /* 字跟着笔画进度慢慢出现，不是最后一次性甩上去 */
+            if (p >= 0.55 && words.length && !words.__done) {
+                words.__done = true;
+                words.forEach(wd => drawWord(wd, w, h));
+            }
             if (p < 1) raf = requestAnimationFrame(frame);
-            else { artAnim = null; finishPartner(shape.name); }
+            else { artAnim = null; finishPartner(shape ? shape.name : ''); }
         };
         artAnim = () => cancelAnimationFrame(raf);
         raf = requestAnimationFrame(frame);
@@ -1097,9 +1186,10 @@
         artTurn = 'me';
         artRound++;
         updateArtStatus();
-        // 一起画画时 TA 说的话，一律来自字卡库
-        const line = strictCardLine(40);
-        if (line && Math.random() < 0.75) pushBubble(line);
+        /* 画完不急着说话：隔一两秒，而且整体有冷却 */
+        setTimeout(() => {
+            artSay(strictCardLine(40), 0.45);
+        }, 1400 + Math.random() * 2600);
     }
 
     /* ============================================================

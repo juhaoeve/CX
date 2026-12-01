@@ -14,7 +14,9 @@
         bootDelay: 6000,
         maxItems: 60,
         maxPhotos: 12,
-        maxImgLen: 420000       // 太大的图不存，免得撑爆 localStorage
+        maxImgLen: 420000,      // 太大的图不存，免得撑爆 localStorage
+        askAgreeChance: 0.55,   // 长按 → 跟他商量，他同意的概率
+        findOutChance: 0.55     // 直接删，他发现的概率
     };
 
     let S = null;
@@ -77,6 +79,39 @@
         const v = Number(n) || 0;
         return '¥' + v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     }
+
+    function sysText(text) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: null,
+                type: 'system',
+                text: text,
+                timestamp: new Date(),
+                status: 'received',
+                favorited: false,
+                note: null
+            });
+        } catch (e) { }
+    }
+
+    function taSay(text) {
+        if (!text) return;
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: partnerName(),
+                text: text,
+                timestamp: new Date(),
+                status: 'received',
+                type: 'normal',
+                favorited: false,
+                note: null
+            });
+        } catch (e) { }
+    }
+
+    function pickOne(list) { return list[Math.floor(Math.random() * list.length)]; }
 
     function fmtDate(t) {
         const d = new Date(t);
@@ -186,7 +221,19 @@
             <div class="tr-body">
                 <div class="tr-grid" id="tr-grid"></div>
             </div>
-            <div class="tr-view tr-hidden" id="tr-view"></div>`;
+            <div class="tr-view tr-hidden" id="tr-view"></div>
+            <div class="tr-del tr-hidden" id="tr-del">
+                <div class="tr-del-box">
+                    <div class="tr-del-title">要删掉这个宝贝吗</div>
+                    <div class="tr-del-sub">这是他偷偷收着的，删之前可以问一句</div>
+                    <div class="tr-del-item" id="tr-del-name"></div>
+                    <div class="tr-del-btns">
+                        <button class="tr-del-ask" id="tr-del-ask">跟他商量</button>
+                        <button class="tr-del-go" id="tr-del-go">直接删除</button>
+                    </div>
+                    <button class="tr-del-cancel" id="tr-del-cancel">算了</button>
+                </div>
+            </div>`;
         document.body.appendChild(screen);
         screen.querySelector('#tr-back').addEventListener('click', () => {
             if (openId) { openId = null; screen.querySelector('#tr-view').classList.add('tr-hidden'); render(); return; }
@@ -195,8 +242,34 @@
         screen.querySelector('#tr-grid').addEventListener('click', (e) => {
             const c = e.target.closest('[data-tr]');
             if (!c) return;
+            if (lpFired) { lpFired = false; return; }
             view(c.dataset.tr);
         });
+
+        /* 长按 620ms → 问要不要删 */
+        const startLp = (e) => {
+            const c = e.target.closest('[data-tr]');
+            if (!c) return;
+            const id = c.dataset.tr;
+            clearTimeout(lpTimer);
+            lpTimer = setTimeout(() => {
+                lpFired = true;
+                try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) { }
+                openDel(id);
+            }, 620);
+        };
+        const stopLp = () => { clearTimeout(lpTimer); lpTimer = null; };
+        screen.querySelector('#tr-grid').addEventListener('pointerdown', startLp);
+        ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach(ev => {
+            screen.querySelector('#tr-grid').addEventListener(ev, stopLp);
+        });
+
+        screen.querySelector('#tr-del').addEventListener('click', (e) => {
+            if (e.target.id === 'tr-del') closeDel();
+        });
+        screen.querySelector('#tr-del-cancel').addEventListener('click', closeDel);
+        screen.querySelector('#tr-del-ask').addEventListener('click', askDel);
+        screen.querySelector('#tr-del-go').addEventListener('click', directDel);
         screen.querySelector('#tr-view').addEventListener('click', (e) => {
             if (e.target.id === 'tr-view' || e.target.closest('#tr-view-close')) {
                 openId = null;
@@ -224,7 +297,7 @@
         if (!screen) return;
         load();
         const sub = screen.querySelector('#tr-sub');
-        if (sub) sub.textContent = `他偷偷收着的 · ${partnerName()}`;
+        if (sub) sub.textContent = `他偷偷收着的 · ${partnerName()} · 长按可以删`;
         const cnt = screen.querySelector('#tr-count');
         if (cnt) cnt.textContent = String(S.items.length);
 
@@ -273,17 +346,91 @@
         el.classList.remove('tr-hidden');
     }
 
+    /* ---------- 长按删除：可以先跟他商量 ---------- */
+    let lpTimer = null;
+    let lpFired = false;
+    let delId = null;
+
+    const ASK_OK = ['删吧，随你。', '嗯，那个不重要，删了吧。', '行，我不留了。'];
+    const ASK_NO = ['别删，那个我还想要。', '留着吧，就占一点点地方。', '这个不行，换别的删。'];
+    const HURT = ['……我收着的那个，怎么没了。', '我记得我放在这儿的。', '你是不是动我东西了。'];
+    const ANGRY = ['谁让你动我东西的。', '那是我攒着的。', '删之前能不能问一句。'];
+
+    function openDel(id) {
+        load();
+        const it = S.items.find(x => x.id === id);
+        if (!it) return;
+        delId = id;
+        const box = screen.querySelector('#tr-del');
+        const name = screen.querySelector('#tr-del-name');
+        if (name) name.textContent = (it.emoji ? it.emoji + ' ' : '') + (it.title || '这个东西');
+        if (box) box.classList.remove('tr-hidden');
+    }
+
+    function closeDel() {
+        const box = screen && screen.querySelector('#tr-del');
+        if (box) box.classList.add('tr-hidden');
+        delId = null;
+    }
+
+    function doDel(id) {
+        load();
+        const i = S.items.findIndex(x => x.id === id);
+        if (i < 0) return false;
+        S.items.splice(i, 1);
+        save();
+        if (openId === id) {
+            openId = null;
+            const v = screen.querySelector('#tr-view');
+            if (v) v.classList.add('tr-hidden');
+        }
+        render();
+        return true;
+    }
+
+    function askDel() {
+        if (!delId) return;
+        const id = delId;
+        closeDel();
+        if (Math.random() < CFG.askAgreeChance) {
+            doDel(id);
+            sysText('你跟「' + partnerName() + '」说了一声，他同意把这个删掉');
+            setTimeout(() => taSay(cardLine(40) || pickOne(ASK_OK)), 900 + Math.random() * 900);
+        } else {
+            sysText('「' + partnerName() + '」没同意，这个宝贝还留着');
+            setTimeout(() => taSay(cardLine(40) || pickOne(ASK_NO)), 800 + Math.random() * 900);
+        }
+    }
+
+    function directDel() {
+        if (!delId) return;
+        const id = delId;
+        closeDel();
+        if (!doDel(id)) return;
+        sysText('你把这个宝贝删掉了');
+        if (Math.random() >= CFG.findOutChance) return;
+        const angry = Math.random() < 0.5;
+        setTimeout(() => {
+            sysText('「' + partnerName() + '」好像发现少了一个东西');
+            setTimeout(() => {
+                taSay((angry ? pickOne(ANGRY) : pickOne(HURT)));
+            }, 1200 + Math.random() * 1600);
+        }, 2200 + Math.random() * 4000);
+    }
+
     function open() {
         scan();
         build();
         render();
         openId = null;
+        closeDel();
         screen.querySelector('#tr-view').classList.add('tr-hidden');
         screen.classList.remove('tr-hidden');
     }
 
     function close() {
         if (!screen) return;
+        closeDel();
         screen.classList.add('tr-hidden');
     }
 
@@ -303,6 +450,8 @@
         close,
         offer,
         scan,
+        askDel: (id) => { openDel(id); askDel(); },
+        directDel: (id) => { openDel(id); directDel(); },
         get items() { return load().items; },
         get count() { return load().items.length; }
     };
