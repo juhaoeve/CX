@@ -9,11 +9,11 @@
     'use strict';
 
     const CFG = {
-        bootChance: 0.10,
+        bootChance: 0.06,
         bootDelay: 60000,
         tickMs: 4 * 60 * 1000,
-        tickChance: 0.18,
-        cooldown: 12 * 60 * 1000,
+        tickChance: 0.08,
+        cooldown: 30 * 60 * 1000,
         replyBackChance: 0.45,
         newReplyChance: 0.5,      // 我主动寄出去之后，他回信的概率
         maxMails: 60

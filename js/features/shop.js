@@ -24,7 +24,7 @@
     const PAY_REFUSE = ['自己买。', '下次请你。', '这个太贵了。', '你先攒攒。'];
 
     const GIFT_NOTE_CHANCE = 0.7;   // 收到礼物后，他留言的概率
-    const GIFT_KEEP_CHANCE = 0.6;   // 他把你送的礼物收进「宝贝」的概率
+    const GIFT_KEEP_CHANCE = 0.3;   // 他把你送的礼物收进「宝贝」的概率
 
     /* 他自己买东西送你 */
     const TA_BUY = {

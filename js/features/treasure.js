@@ -8,8 +8,8 @@
     'use strict';
 
     const CFG = {
-        photoChance: 0.45,      // 你发的照片被他收藏的概率
-        letterChance: 0.5,      // 你写的信 / 邮件被他收藏的概率
+        photoChance: 0.15,      // 你发的照片被他收藏的概率
+        letterChance: 0.2,      // 你写的信 / 邮件被他收藏的概率
         scanMs: 90 * 1000,      // 每隔多久扫一次新东西
         bootDelay: 6000,
         maxItems: 60,
@@ -218,6 +218,13 @@
                 </div>
                 <div class="tr-count" id="tr-count">0</div>
             </div>
+            <div class="tr-banner tr-hidden" id="tr-banner">
+                <div class="tr-banner-head">
+                    <i class="fas fa-comment-dots" id="tr-banner-icon"></i>
+                    <b id="tr-banner-title"></b>
+                </div>
+                <div class="tr-banner-text" id="tr-banner-text"></div>
+            </div>
             <div class="tr-body">
                 <div class="tr-grid" id="tr-grid"></div>
             </div>
@@ -297,7 +304,7 @@
         if (!screen) return;
         load();
         const sub = screen.querySelector('#tr-sub');
-        if (sub) sub.textContent = `他偷偷收着的 · ${partnerName()} · 长按可以删`;
+        if (sub) sub.textContent = baseSub();
         const cnt = screen.querySelector('#tr-count');
         if (cnt) cnt.textContent = String(S.items.length);
 
@@ -351,10 +358,9 @@
     let lpFired = false;
     let delId = null;
 
-    const ASK_OK = ['删吧，随你。', '嗯，那个不重要，删了吧。', '行，我不留了。'];
-    const ASK_NO = ['别删，那个我还想要。', '留着吧，就占一点点地方。', '这个不行，换别的删。'];
-    const HURT = ['……我收着的那个，怎么没了。', '我记得我放在这儿的。', '你是不是动我东西了。'];
-    const ANGRY = ['谁让你动我东西的。', '那是我攒着的。', '删之前能不能问一句。'];
+    const ASK_OK = ['行，你删吧，我不拦着。', '嗯，那个不重要，删了也行。', '好吧，听你的。', '删了也行，别的地方我还收着呢。'];
+    const ASK_NO = ['别删，那是我收着的。', '这个不行，换个删。', '留着吧，就占一点点地方。', '不许删，我还没看够。'];
+    const HURT = ['……我收着的那个，怎么没了。', '我记得它放在这儿的。', '你是不是不喜欢我收的东西了。', '那个我还没看够呢。'];
 
     function openDel(id) {
         load();
@@ -388,18 +394,63 @@
         return true;
     }
 
+    /* 标题下面那行小字 */
+    function baseSub() { return `他偷偷收着的 · ${partnerName()} · 长按可以删`; }
+
+    /* 顶部弹出他的回答 */
+    let bannerTimer = null;
+    function banner(title, text, ok) {
+        if (!screen) return;
+        const box = screen.querySelector('#tr-banner');
+        if (!box) return;
+        const t = screen.querySelector('#tr-banner-title');
+        const x = screen.querySelector('#tr-banner-text');
+        const ic = screen.querySelector('#tr-banner-icon');
+        if (t) t.textContent = title;
+        if (x) x.textContent = text || '';
+        if (ic) ic.className = 'fas ' + (ok === false ? 'fa-circle-xmark' : 'fa-circle-check');
+        box.classList.toggle('is-no', ok === false);
+        box.classList.remove('tr-hidden');
+        box.classList.remove('is-in');
+        void box.offsetWidth;
+        box.classList.add('is-in');
+        clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => {
+            box.classList.remove('is-in');
+            setTimeout(() => { if (!box.classList.contains('is-in')) box.classList.add('tr-hidden'); }, 260);
+        }, 5200);
+    }
+
+    function hideBanner() {
+        if (!screen) return;
+        const box = screen.querySelector('#tr-banner');
+        if (box) { box.classList.remove('is-in'); box.classList.add('tr-hidden'); }
+        clearTimeout(bannerTimer);
+    }
+
+    /* 商量：先把话递过去，等他说同意还是不同意 */
     function askDel() {
         if (!delId) return;
         const id = delId;
+        const it = S.items.find(x => x.id === id);
+        const title = it ? (it.title || '那个东西') : '那个东西';
         closeDel();
-        if (Math.random() < CFG.askAgreeChance) {
-            doDel(id);
-            sysText('你跟「' + partnerName() + '」说了一声，他同意把这个删掉');
-            setTimeout(() => taSay(cardLine(40) || pickOne(ASK_OK)), 900 + Math.random() * 900);
-        } else {
-            sysText('「' + partnerName() + '」没同意，这个宝贝还留着');
-            setTimeout(() => taSay(cardLine(40) || pickOne(ASK_NO)), 800 + Math.random() * 900);
-        }
+        sysText('你问「' + partnerName() + '」：「' + String(title).slice(0, 14) + '」能不能删掉');
+        banner('已经问他了', '等他说…', null);
+        setTimeout(() => {
+            const agree = Math.random() < CFG.askAgreeChance;
+            const line = pickOne(agree ? ASK_OK : ASK_NO);
+            if (agree) {
+                if (doDel(id)) {
+                    sysText('「' + partnerName() + '」同意了，你把它删了');
+                    banner('他同意了', line, true);
+                }
+            } else {
+                sysText('「' + partnerName() + '」不同意，东西还留着');
+                banner('他不同意', line, false);
+            }
+            setTimeout(() => taSay(line), 600 + Math.random() * 700);
+        }, 1600 + Math.random() * 2200);
     }
 
     function directDel() {
@@ -407,15 +458,14 @@
         const id = delId;
         closeDel();
         if (!doDel(id)) return;
-        sysText('你把这个宝贝删掉了');
+        sysText('你没问他，直接把它删了');
         if (Math.random() >= CFG.findOutChance) return;
-        const angry = Math.random() < 0.5;
+        const line = pickOne(HURT);
         setTimeout(() => {
             sysText('「' + partnerName() + '」好像发现少了一个东西');
-            setTimeout(() => {
-                taSay((angry ? pickOne(ANGRY) : pickOne(HURT)));
-            }, 1200 + Math.random() * 1600);
-        }, 2200 + Math.random() * 4000);
+            banner('他发现少了一个', line, false);
+            setTimeout(() => taSay(line), 900 + Math.random() * 1200);
+        }, 2200 + Math.random() * 4500);
     }
 
     function open() {
@@ -424,6 +474,7 @@
         render();
         openId = null;
         closeDel();
+        hideBanner();
         screen.querySelector('#tr-view').classList.add('tr-hidden');
         screen.classList.remove('tr-hidden');
     }
@@ -431,6 +482,7 @@
     function close() {
         if (!screen) return;
         closeDel();
+        hideBanner();
         screen.classList.add('tr-hidden');
     }
 

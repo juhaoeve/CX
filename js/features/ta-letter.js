@@ -9,9 +9,9 @@
 (function () {
     'use strict';
 
-    const COOLDOWN = 50 * 60 * 1000;   // 两封之间至少隔 50 分钟
-    const ROLL_ON_BOOT = 0.55;         // 刚进站时的概率
-    const ROLL_TICK = 0.18;            // 之后每 3 分钟检查一次的概率
+    const COOLDOWN = 120 * 60 * 1000;   // 两封之间至少隔 120 分钟
+    const ROLL_ON_BOOT = 0.25;         // 刚进站时的概率
+    const ROLL_TICK = 0.07;            // 之后每 3 分钟检查一次的概率
     const TICK_MS = 3 * 60 * 1000;
 
     function key() {
