@@ -28,7 +28,7 @@
         { key: 'favorites', icon: 'fa-bookmark', label: '收藏', page: 2, action: () => openFavorites() },
         { key: 'ledger', icon: 'fa-wallet', label: '记账', page: 2, action: () => openTool('openLedger') },
         { key: 'period', icon: 'fa-droplet', label: '经期', page: 2, action: () => openTool('openPeriod') },
-        { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', page: 2, action: () => openSurvey() }
+        { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', page: 3, action: () => openSurvey() }
     ];
 
     const QUOTES = [
@@ -403,8 +403,9 @@
                     <div class="hs-track" id="hs-track">
                         <div class="hs-page"><div class="hs-grid" data-page="1"></div></div>
                         <div class="hs-page"><div class="hs-grid" data-page="2"></div></div>
+                        <div class="hs-page"><div class="hs-grid" data-page="3"></div></div>
                     </div>
-                    <div class="hs-dots" id="hs-dots"><i class="active"></i><i></i></div>
+                    <div class="hs-dots" id="hs-dots"><i class="active"></i><i></i><i></i></div>
                 </div>
                 <div class="hs-grid-tip">长按图标换图 · 长按头像组件换背景 · 长按空白处换壁纸</div>
 
@@ -897,7 +898,8 @@
 
     // 改成原生横向滚动：手机上跟手、有惯性，不用整层位移做动画
     function setPage(n, smooth) {
-        currentPage = n === 2 ? 2 : 1;
+        const pages = document.querySelectorAll('#hs-pager .hs-page').length || 1;
+        currentPage = Math.min(Math.max(Number(n) || 1, 1), pages);
         const pager = document.getElementById('hs-pager');
         if (pager) {
             const left = (currentPage - 1) * pager.clientWidth;
@@ -918,7 +920,8 @@
         const w = pager.clientWidth;
         if (!w) return;
         const n = Math.round(pager.scrollLeft / w) + 1;
-        const page = n >= 2 ? 2 : 1;
+        const pages = document.querySelectorAll('#hs-pager .hs-page').length || 1;
+        const page = Math.min(Math.max(n, 1), pages);
         if (page !== currentPage) {
             currentPage = page;
             updateDots();
@@ -940,7 +943,7 @@
             const pager = document.getElementById('hs-pager');
             if (!pager || !pager.clientWidth) return;
             const page = Math.round(pager.scrollLeft / pager.clientWidth) + 1;
-            setPage(page >= 2 ? 2 : 1);
+            setPage(page);
         }, 120);
     }
 

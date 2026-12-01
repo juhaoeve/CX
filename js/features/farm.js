@@ -10,6 +10,9 @@
     'use strict';
 
     const PLOT_N = 6;
+    const MAX_PLOTS = 9;
+    const EXPAND_STEP = 3;
+    const EXPAND_PRICES = { 6: 420 };
     const KEY_NAME = 'farm';
     const START_COINS = 120;
 
@@ -109,7 +112,7 @@
         try {
             const raw = localStorage.getItem(storeKey());
             const parsed = raw ? JSON.parse(raw) : null;
-            if (parsed && Array.isArray(parsed.plots) && parsed.plots.length === PLOT_N) {
+            if (parsed && Array.isArray(parsed.plots) && parsed.plots.length >= PLOT_N && parsed.plots.length <= MAX_PLOTS) {
                 S = Object.assign(freshState(), parsed);
                 S.plots = S.plots.map(p => Object.assign(emptyPlot(), p));
                 S.bag = S.bag || {};
@@ -335,6 +338,7 @@
             </div>
             <div class="fm-foot">
                 <button class="fm-btn" id="fm-shop"><i class="fas fa-seedling"></i> 种子</button>
+                <button class="fm-btn" id="fm-expand"><i class="fas fa-vector-square"></i> <span id="fm-expand-txt">扩建</span></button>
                 <button class="fm-btn" id="fm-bag"><i class="fas fa-basket-shopping"></i> 仓库</button>
             </div>
             <div class="fm-sheet-mask" id="fm-sheet-mask" style="display:none;">
@@ -345,6 +349,7 @@
         screen.querySelector('#fm-back').addEventListener('click', close);
         screen.querySelector('#fm-shop').addEventListener('click', openShop);
         screen.querySelector('#fm-bag').addEventListener('click', openBag);
+        screen.querySelector('#fm-expand').addEventListener('click', expandFarm);
         screen.querySelector('#fm-sheet-mask').addEventListener('click', (e) => {
             if (e.target.id === 'fm-sheet-mask') closeSheet();
         });
@@ -369,11 +374,23 @@
 
         const plotsEl = screen.querySelector('#fm-plots');
         if (plotsEl) {
-            plotsEl.innerHTML = S.plots.map((p, i) => {
+            const n = S.plots.length;
+            const cols = 3;
+            const rows = Math.ceil(n / cols);
+            const tile = 86, gap = 20;
+            const bw = cols * tile + (cols - 1) * gap;
+            const bh = rows * tile + (rows - 1) * gap;
+            const natural = (bw + bh) * 0.7071;
+            const scale = Math.min(1, 290 / natural);
+            const fsc = (1 / scale).toFixed(3);
+            const cells = S.plots.map((p, i) => {
                 if (!p.crop) {
                     return `<button class="fm-plot empty" data-plot="${i}">
-                        <span class="fm-plot-plus">+</span>
-                        <span class="fm-plot-label">空地</span>
+                        <span class="fm-soil"></span>
+                        <span class="fm-stand">
+                            <span class="fm-plot-plus">+</span>
+                            <span class="fm-plot-label">空地</span>
+                        </span>
                     </button>`;
                 }
                 const c = CROPS[p.crop];
@@ -385,13 +402,28 @@
                 if (bug) flags.push('<i class="fas fa-bug fm-bug"></i>');
                 else if (!ready && p.water === 0) flags.push('<i class="fas fa-droplet fm-thirsty"></i>');
                 return `<button class="fm-plot${ready ? ' ready' : ''}" data-plot="${i}">
-                    <span class="fm-plot-face">${face}</span>
-                    <span class="fm-plot-name">${c.name}</span>
-                    <span class="fm-bar"><i style="width:${ready ? 100 : pg}%"></i></span>
-                    <span class="fm-plot-left">${ready ? '可以收了' : fmtLeft(p.readyAt - t)}</span>
+                    <span class="fm-soil"></span>
+                    <span class="fm-stand">
+                        <span class="fm-plot-face">${face}</span>
+                        <span class="fm-bar"><i style="width:${ready ? 100 : pg}%"></i></span>
+                        <span class="fm-plot-left">${ready ? '可收' : fmtLeft(p.readyAt - t)}</span>
+                    </span>
                     <span class="fm-plot-flags">${flags.join('')}</span>
                 </button>`;
             }).join('');
+            plotsEl.innerHTML = `<div class="fm-board" style="--cols:${cols};--fs:${scale.toFixed(3)};--fsc:${fsc}">${cells}</div>`;
+        }
+
+        const ex = screen.querySelector('#fm-expand-txt');
+        if (ex) {
+            if (S.plots.length >= MAX_PLOTS) {
+                ex.textContent = '已扩到最大';
+                screen.querySelector('#fm-expand').classList.add('off');
+            } else {
+                const price = EXPAND_PRICES[S.plots.length] || 780;
+                ex.textContent = `${S.plots.length} → ${S.plots.length + EXPAND_STEP} 块 · ${price}`;
+                screen.querySelector('#fm-expand').classList.toggle('off', S.coins < price);
+            }
         }
 
         const tips = screen.querySelector('#fm-tips');
@@ -415,6 +447,22 @@
     function closeSheet() {
         const mask = screen && screen.querySelector('#fm-sheet-mask');
         if (mask) mask.style.display = 'none';
+    }
+
+    /* ---------- 扩建 ---------- */
+    function expandFarm() {
+        load();
+        if (S.plots.length >= MAX_PLOTS) { notify('已经扩到最大了'); return; }
+        const price = EXPAND_PRICES[S.plots.length] || 780;
+        if (S.coins < price) { notify('金币不够，扩建要 ' + price + ' 币'); return; }
+        S.coins -= price;
+        for (let i = 0; i < EXPAND_STEP; i++) S.plots.push(emptyPlot());
+        S.log.unshift({ t: Date.now(), text: `你花 ${price} 币把菜地扩到了 ${S.plots.length} 块` });
+        S.log = S.log.slice(0, 20);
+        save();
+        notify(`菜地扩到 ${S.plots.length} 块了`);
+        sysText(`你把菜地扩到了 ${S.plots.length} 块`);
+        render();
     }
 
     function openShop() {

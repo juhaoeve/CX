@@ -7550,3 +7550,180 @@ html[data-theme="dark"] .mm-comment-add { background: rgba(255,255,255,.05); bor
     grid-column: 2 / 4;
     justify-self: center;
 }
+
+/* ============================================================
+   v1211aw：顶栏信息靠左
+   ============================================================ */
+.header-inner {
+    justify-content: flex-start !important;
+    gap: 10px;
+}
+.header-inner > .user-info {
+    margin-right: auto;
+}
+
+/* ============================================================
+   v1211aw：语音按钮移进输入框内部右侧（灰色）
+   ============================================================ */
+.input-row .input-field {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: flex-end;
+}
+.input-row .input-field .message-input {
+    width: 100%;
+    padding-right: 34px;
+}
+.input-field #voice-btn {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    color: #b9b9b9;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border-radius: 50%;
+    -webkit-tap-highlight-color: transparent;
+    transition: color .16s ease;
+}
+.input-field #voice-btn:active { color: var(--accent-color); }
+.input-field #voice-btn.is-rec { color: #d98480 !important; background: none !important; animation: voicePulse 1.1s ease-in-out infinite; }
+html[data-theme="dark"] .input-field #voice-btn { color: #6f6f73; }
+
+/* ============================================================
+   v1211aw：菜地 3D（等距视角土块 + 竖直作物）
+   ============================================================ */
+.fm-plots {
+    display: flex;
+    justify-content: center;
+    padding: 34px 0 10px;
+}
+.fm-board {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 3), 86px);
+    gap: 20px;
+    flex: 0 0 auto;
+    width: max-content;
+    transform: scale(var(--fs, 1)) rotateX(56deg) rotateZ(-45deg);
+    transform-style: preserve-3d;
+}
+.fm-board .fm-plot {
+    position: relative;
+    width: 86px;
+    height: 86px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    min-height: 0;
+    transform-style: preserve-3d;
+    transition: none;
+}
+.fm-board .fm-plot:active .fm-soil { transform: translateY(2px); }
+.fm-board .fm-soil {
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+    background:
+        repeating-linear-gradient(90deg, rgba(255, 255, 255, .05) 0 1px, transparent 1px 15px),
+        linear-gradient(152deg, #d6ab77 0%, #bf8f57 46%, #a97a45 100%);
+    box-shadow:
+        0 7px 0 0 #8a5f34,
+        0 9px 0 0 #7a5229,
+        0 16px 20px -6px rgba(78, 52, 26, .45),
+        inset 0 2px 0 rgba(255, 255, 255, .5),
+        inset 0 -4px 0 rgba(90, 60, 30, .16);
+    transition: transform .12s ease;
+}
+.fm-board .fm-plot.empty .fm-soil {
+    background:
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, .16) 0 4px, transparent 4px 9px),
+        rgba(158, 127, 90, .16);
+    box-shadow:
+        0 7px 0 0 rgba(120, 96, 66, .14),
+        inset 0 0 0 1.5px rgba(150, 118, 82, .28);
+}
+.fm-board .fm-plot.ready .fm-soil {
+    box-shadow:
+        0 7px 0 0 #8a5f34,
+        0 9px 0 0 #7a5229,
+        0 0 0 2px rgba(var(--accent-color-rgb), .5),
+        0 16px 22px -6px rgba(78, 52, 26, .45),
+        inset 0 2px 0 rgba(255, 255, 255, .5);
+}
+.fm-board .fm-stand {
+    position: absolute;
+    inset: 0;
+    transform: rotateZ(45deg) rotateX(-56deg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    pointer-events: none;
+}
+.fm-board .fm-plot-face {
+    font-size: calc(22px * var(--fsc, 1));
+    line-height: 1.05;
+    filter: drop-shadow(0 2px 2px rgba(60, 40, 20, .25));
+}
+.fm-board .fm-plot-plus {
+    font-size: calc(21px * var(--fsc, 1));
+    line-height: 1;
+    color: rgba(var(--accent-color-rgb), .55);
+}
+.fm-board .fm-plot-label {
+    font-size: calc(9px * var(--fsc, 1));
+    letter-spacing: .5px;
+    color: rgba(90, 70, 50, .55);
+    white-space: nowrap;
+}
+.fm-board .fm-bar {
+    width: calc(44px * var(--fsc, 1));
+    height: calc(3px * var(--fsc, 1));
+    border-radius: 3px;
+    background: rgba(52, 34, 16, .35);
+    overflow: hidden;
+}
+.fm-board .fm-bar i {
+    background: #fdf6e6;
+    opacity: .95;
+}
+.fm-board .fm-plot-left {
+    font-size: calc(9.5px * var(--fsc, 1));
+    letter-spacing: .2px;
+    color: #4a3520;
+    opacity: .85;
+    white-space: nowrap;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, .35);
+}
+.fm-board .fm-plot-flags {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    font-size: calc(10px * var(--fsc, 1));
+    transform: rotateZ(45deg) rotateX(-56deg) translate(2px, -6px);
+}
+/* 底部按钮三个了，缩一点 */
+.fm-foot { gap: 8px; }
+.fm-foot .fm-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: 11.5px;
+    white-space: nowrap;
+}
+#fm-expand { color: rgba(var(--accent-color-rgb), 1); }
+#fm-expand.off { opacity: .45; }
+#fm-expand-txt { font-size: 10.5px; }
