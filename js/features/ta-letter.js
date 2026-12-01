@@ -1,0 +1,125 @@
+/**
+ * ta-letter.js —— 对方主动写信投递到信箱
+ *
+ * 文案全部取自字卡库（customReplies），拼成 6~9 句、分 2~4 段的一封信，
+ * 直接塞进 envelopeData.inbox（fromTa: true），并且视为未读。
+ *
+ * 节奏：距上一封满 50 分钟后才有机会再收到；每次检查按概率掷骰。
+ */
+(function () {
+    'use strict';
+
+    const COOLDOWN = 50 * 60 * 1000;   // 两封之间至少隔 50 分钟
+    const ROLL_ON_BOOT = 0.55;         // 刚进站时的概率
+    const ROLL_TICK = 0.18;            // 之后每 3 分钟检查一次的概率
+    const TICK_MS = 3 * 60 * 1000;
+
+    function key() {
+        try { return getStorageKey('taLetterMeta'); } catch (e) { return 'taLetterMeta'; }
+    }
+
+    function meta() {
+        try { return JSON.parse(localStorage.getItem(key()) || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function saveMeta(m) {
+        try { localStorage.setItem(key(), JSON.stringify(m)); } catch (e) { }
+    }
+
+    function partnerName() {
+        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
+        catch (e) { return '对方'; }
+    }
+
+    function notify(text) {
+        if (typeof window.showNotification === 'function') window.showNotification(text, 'info', 3000);
+    }
+
+    function pool() {
+        try {
+            if (Array.isArray(customReplies)) {
+                return customReplies.filter(s => typeof s === 'string' && s.trim());
+            }
+        } catch (e) { }
+        return [];
+    }
+
+    function trimEnd(s) {
+        return String(s).replace(/[\s。！？!?,.，…~～]+$/, '');
+    }
+
+    /* 把字卡句子拼成一封信 */
+    function buildLetterBody() {
+        const src = pool();
+        if (!src.length) {
+            return '今天很安静，想跟你说说话，就写了这一封。\n最近还好吗，记得按时吃饭。';
+        }
+        const total = 6 + Math.floor(Math.random() * 4);   // 6~9 句
+        const sentences = [];
+        let lastIdx = -1;
+        for (let i = 0; i < total; i++) {
+            let idx = Math.floor(Math.random() * src.length);
+            if (src.length > 2 && idx === lastIdx) idx = (idx + 1) % src.length;
+            lastIdx = idx;
+            const tail = ['。', '。', '。', '！', '…'][Math.floor(Math.random() * 5)];
+            sentences.push(trimEnd(src[idx]) + tail);
+        }
+        // 每 2~3 句一段
+        const paras = [];
+        let buf = [];
+        let size = 2 + Math.floor(Math.random() * 2);
+        sentences.forEach(s => {
+            buf.push(s);
+            if (buf.length >= size) {
+                paras.push(buf.join(''));
+                buf = [];
+                size = 2 + Math.floor(Math.random() * 2);
+            }
+        });
+        if (buf.length) paras.push(buf.join(''));
+        return paras.join('\n');
+    }
+
+    let busy = false;
+
+    async function trySend(rollChance) {
+        if (busy) return false;
+        busy = true;
+        try {
+            const m = meta();
+            if (Date.now() - Number(m.last || 0) < COOLDOWN) return false;
+            if (Math.random() > rollChance) return false;
+
+            const mod = window.Envelope;
+            if (!mod || typeof mod.addIncoming !== 'function') return false;
+            const ok = await mod.addIncoming(buildLetterBody(), partnerName());
+            if (ok) {
+                m.last = Date.now();
+                m.count = Number(m.count || 0) + 1;
+                saveMeta(m);
+                notify('「' + partnerName() + '」给你写了一封信，去信箱看看');
+            }
+            return ok;
+        } catch (e) {
+            return false;
+        } finally {
+            busy = false;
+        }
+    }
+
+    function boot() {
+        setTimeout(() => { trySend(ROLL_ON_BOOT); }, 5000 + Math.random() * 6000);
+        setInterval(() => { trySend(ROLL_TICK); }, TICK_MS);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+
+    window.TaLetter = {
+        buildLetterBody,
+        sendNow: () => trySend(1)
+    };
+})();

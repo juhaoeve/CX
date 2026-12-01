@@ -227,7 +227,7 @@ function renderInboxList() {
             <div class="env-letter-header">
                 <div class="env-letter-header-from">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg>
-                    收到 · ${date}
+                    ${letter.fromTa ? '来信' : '收到'} · ${date}
                     ${isNew ? '<span style="background:rgba(255,255,255,0.3);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">新</span>' : ''}
                 </div>
                 <div class="env-stamp">
@@ -257,7 +257,8 @@ window.viewEnvLetter = function(section, id) {
     editingEnvId = id;
     editingEnvSection = section;
 
-    document.getElementById('env-view-title').textContent = section === 'outbox' ? '寄出的信' : '收到的回信';
+    document.getElementById('env-view-title').textContent =
+        section === 'outbox' ? '寄出的信' : (letter.fromTa ? 'TA 写来的信' : '收到的回信');
 
     const dateObj = letter.timestamp ? new Date(letter.timestamp) : new Date();
     const y = dateObj.getFullYear();
@@ -418,4 +419,26 @@ function handleSendEnvelope() {
     switchEnvTab('outbox');
     showNotification(`信件已寄出，预计 ${Math.floor(randomHours)} 小时后收到回信 ✉️`, 'success');
 }
+
+/* ---------- 对方主动寄来的信（由 ta-letter.js 调用） ---------- */
+async function addIncomingLetter(content, fromName) {
+    await loadEnvelopeData();
+    const letter = {
+        id: 'ta_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        fromTa: true,
+        content: String(content || ''),
+        receivedTime: Date.now(),
+        isNew: true
+    };
+    envelopeData.inbox.push(letter);
+    saveEnvelopeData();
+    try { if (typeof playSound === 'function') playSound('message'); } catch (e) { }
+    try { renderEnvelopeLists(); } catch (e) { }
+    return true;
+}
+
+window.Envelope = {
+    addIncoming: addIncomingLetter,
+    get data() { return envelopeData; }
+};
 

@@ -66,13 +66,20 @@
      * @param {string[]} fallback 字卡库为空时的兜底句子
      */
     function pickCardLine(maxLen, fallback) {
+        const fb = Array.isArray(fallback) ? fallback : [];
+        // TA 被黄牌禁言时，不许甩字卡，只能用兜底句
+        try {
+            if (window.YellowCard && typeof window.YellowCard.taBlockedMs === 'function' && window.YellowCard.taBlockedMs() > 0) {
+                if (fb.length) return fb[Math.floor(Math.random() * fb.length)];
+                return '';
+            }
+        } catch (e) { }
         const list = pool();
         if (list.length) {
             const t = list[Math.floor(Math.random() * list.length)];
             const lim = maxLen || 60;
             return t.length > lim ? t.slice(0, lim) + '…' : t;
         }
-        const fb = Array.isArray(fallback) ? fallback : [];
         if (!fb.length) return '';
         return fb[Math.floor(Math.random() * fb.length)];
     }

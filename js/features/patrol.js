@@ -121,17 +121,11 @@
         if (patrolMenu) { patrolMenu.remove(); patrolMenu = null; }
     }
 
-    function openPatrol(anchor) {
+    function openMenuAt(anchor, html, onPick) {
         closePatrol();
         const m = document.createElement('div');
         m.className = 'patrol-menu';
-        m.innerHTML = `
-            <div class="patrol-menu-title">查「${esc(partnerName())}」的岗</div>
-            ${Object.keys(PATROL).map(k => `<button class="patrol-item" data-kind="${k}">
-                <i class="fas ${k === 'loc' ? 'fa-location-dot' : k === 'act' ? 'fa-hourglass-half' : 'fa-mobile-screen'}"></i>
-                <span>查${PATROL[k].label}</span>
-            </button>`).join('')}
-            <div class="patrol-menu-tip">TA 可以同意，也可以拒绝</div>`;
+        m.innerHTML = html;
         document.body.appendChild(m);
         patrolMenu = m;
         const r = anchor.getBoundingClientRect();
@@ -144,8 +138,19 @@
             const b = e.target.closest('[data-kind]');
             if (!b) return;
             closePatrol();
-            doPatrol(b.dataset.kind);
+            onPick(b.dataset.kind, b);
         });
+        return m;
+    }
+
+    function openPatrol(anchor) {
+        openMenuAt(anchor, `
+            <div class="patrol-menu-title">查「${esc(partnerName())}」的岗</div>
+            ${Object.keys(PATROL).map(k => `<button class="patrol-item" data-kind="${k}">
+                <i class="fas ${k === 'loc' ? 'fa-location-dot' : k === 'act' ? 'fa-hourglass-half' : 'fa-mobile-screen'}"></i>
+                <span>查${PATROL[k].label}</span>
+            </button>`).join('')}
+            <div class="patrol-menu-tip">TA 可以同意，也可以拒绝</div>`, doPatrol);
     }
 
     function doPatrol(kind) {
@@ -162,6 +167,18 @@
                     text: detail,
                     result: '「' + name + '」同意了这次查岗'
                 }, 'pass');
+                // 定位：额外弹一张地图页，标出我和 TA 的位置
+                if (kind === 'loc' && window.LocMap && typeof window.LocMap.show === 'function') {
+                    const parts = String(detail).split(' · ');
+                    setTimeout(() => {
+                        try {
+                            window.LocMap.show({
+                                taPlace: parts[0] || detail,
+                                taAgo: parts[1] || '刚刚'
+                            });
+                        } catch (e) { }
+                    }, 900);
+                }
                 setTimeout(() => { taLine(pick(cfg.ok)); }, 700);
             } else {
                 cardFromPartner({
@@ -171,6 +188,70 @@
                 }, 'refused');
             }
         }, rand(2000, 4200));
+    }
+
+    /* ================= 起床 / 睡觉提醒 ================= */
+    const SLEEP = {
+        wake: {
+            label: '起床',
+            accept: 0.7,
+            cardTitle: '起床提醒 · 已接受',
+            items: [
+                '起了，正在洗脸 · 刚刚',
+                '已经在路上了 · 3 分钟前',
+                '被子掀了，人还坐着没动 · 刚刚',
+                '刚喝完一杯水，人清醒了 · 2 分钟前'
+            ],
+            ok: ['起了，别催。', '知道啦，这就起。', '你比闹钟还准。'],
+            refuseTitle: '起床提醒 · 被拒绝',
+            refuse: ['再睡五分钟。', '今天不想起。', '别吵，闹钟还没响。']
+        },
+        sleep: {
+            label: '睡觉',
+            accept: 0.65,
+            cardTitle: '睡觉提醒 · 已接受',
+            items: [
+                '关灯了，手机放桌上 · 刚刚',
+                '已经躺下，被子盖好了 · 2 分钟前',
+                '在洗漱，马上睡 · 刚刚',
+                '眼睛已经闭上了 · 刚刚'
+            ],
+            ok: ['这就睡。', '好，晚安。', '听你的，睡了。'],
+            refuseTitle: '睡觉提醒 · 被拒绝',
+            refuse: ['还早，再玩一会儿。', '我睡不着。', '你先睡，我再等等。']
+        }
+    };
+
+    function openSleep(anchor) {
+        openMenuAt(anchor, `
+            <div class="patrol-menu-title">提醒「${esc(partnerName())}」</div>
+            <button class="patrol-item" data-kind="wake"><i class="fas fa-sun"></i><span>提醒起床</span></button>
+            <button class="patrol-item" data-kind="sleep"><i class="fas fa-moon"></i><span>提醒睡觉</span></button>
+            <div class="patrol-menu-tip">TA 可以同意，也可以拒绝</div>`, doSleep);
+    }
+
+    function doSleep(kind) {
+        const cfg = SLEEP[kind];
+        if (!cfg) return;
+        const name = partnerName();
+        sysText(`你提醒了「${name}」该${cfg.label}了`);
+        const pass = Math.random() < cfg.accept;
+        setTimeout(() => {
+            if (pass) {
+                cardFromPartner({
+                    title: cfg.cardTitle,
+                    text: pick(cfg.items),
+                    result: `「${name}」答应了，这就${cfg.label}`
+                }, 'pass');
+                setTimeout(() => { taLine(pick(cfg.ok)); }, 700);
+            } else {
+                cardFromPartner({
+                    title: cfg.refuseTitle,
+                    text: `「${name}」没答应。`,
+                    result: 'TA 说：' + pick(cfg.refuse)
+                }, 'refused');
+            }
+        }, rand(1800, 3600));
     }
 
     /* ================= 角色翻转 ================= */
@@ -204,30 +285,81 @@
                 <span class="swap-title"><i class="fas fa-arrows-rotate"></i> 角色翻转中 · 你是「<b id="swap-who"></b>」的字卡</span>
                 <button id="swap-exit" title="退出角色翻转"><i class="fas fa-reply"></i> 返回</button>
             </div>
-            <div class="swap-cards" id="swap-cards"></div>`;
+            <div class="swap-cards" id="swap-cards"></div>
+            <div class="swap-pager" id="swap-pager">
+                <span class="swap-pager-info"><b id="swap-page-info">1 / 1</b> · <span id="swap-count"></span></span>
+                <span class="swap-pager-btns">
+                    <button id="swap-prev" title="上一页"><i class="fas fa-chevron-left"></i></button>
+                    <button id="swap-next" title="下一页"><i class="fas fa-chevron-right"></i></button>
+                </span>
+            </div>`;
         wrap.insertBefore(panel, wrap.firstChild);
         panel.querySelector('#swap-exit').addEventListener('click', () => exitSwap());
+        panel.querySelector('#swap-prev').addEventListener('click', () => turnPage(-1));
+        panel.querySelector('#swap-next').addEventListener('click', () => turnPage(1));
         return panel;
     }
+
+    let swapPage = 0;
+    const SWAP_PER_PAGE = 15;   // 3 列 × 5 行
 
     function renderCards() {
         const box = document.getElementById('swap-cards');
         if (!box) return;
         const list = cards();
+        const pager = document.getElementById('swap-pager');
         if (!list.length) {
             box.innerHTML = '<div class="swap-empty">TA 的字卡库还是空的，先去「字卡回复」里加几张</div>';
+            if (pager) pager.style.display = 'none';
             return;
         }
-        box.innerHTML = list.map((t, i) =>
-            `<button class="swap-card" data-i="${i}">${esc(t.length > 26 ? t.slice(0, 26) + '…' : t)}</button>`
-        ).join('');
+        const total = Math.max(1, Math.ceil(list.length / SWAP_PER_PAGE));
+        if (swapPage > total - 1) swapPage = total - 1;
+        if (swapPage < 0) swapPage = 0;
+        const start = swapPage * SWAP_PER_PAGE;
+        const slice = list.slice(start, start + SWAP_PER_PAGE);
+        box.innerHTML = slice.map((t, i) => {
+            const idx = start + i;
+            const label = t.length > 26 ? t.slice(0, 26) + '…' : t;
+            return `<button class="swap-card" data-i="${idx}" title="${esc(t)}">${esc(label)}</button>`;
+        }).join('');
         box.querySelectorAll('.swap-card').forEach(b => {
             b.addEventListener('click', () => sendCard(list[Number(b.dataset.i)]));
         });
+        box.scrollTop = 0;
+        if (pager) {
+            pager.style.display = total > 1 ? 'flex' : 'none';
+            const info = document.getElementById('swap-page-info');
+            const count = document.getElementById('swap-count');
+            if (info) info.textContent = (swapPage + 1) + ' / ' + total;
+            if (count) count.textContent = '共 ' + list.length + ' 张';
+            const prev = document.getElementById('swap-prev');
+            const next = document.getElementById('swap-next');
+            if (prev) prev.disabled = swapPage === 0;
+            if (next) next.disabled = swapPage >= total - 1;
+        }
+    }
+
+    function turnPage(d) {
+        const total = Math.max(1, Math.ceil(cards().length / SWAP_PER_PAGE));
+        const next = swapPage + d;
+        if (next < 0 || next > total - 1) return;
+        swapPage = next;
+        renderCards();
     }
 
     function sendCard(text) {
         if (!text) return;
+        // 黄牌禁言期间不能用字卡
+        try {
+            const left = (window.YellowCard && window.YellowCard.meBlockedMs) ? window.YellowCard.meBlockedMs() : 0;
+            if (left > 0) {
+                if (typeof window.showNotification === 'function') {
+                    window.showNotification(`你被禁言了，还要等 ${Math.ceil(left / 1000)} 秒才能用字卡`, 'info', 2600);
+                }
+                return;
+            }
+        } catch (e) { }
         addMessage({
             id: Date.now() + Math.random(),
             sender: 'user',
@@ -238,8 +370,6 @@
             favorited: false,
             note: null
         });
-        const el = document.getElementById('swap-cards');
-        if (el) el.scrollTop = el.scrollHeight;
         setTimeout(() => {
             let line = '';
             try { line = window.pickCardLine(60, null) || ''; } catch (e) { }
@@ -251,11 +381,13 @@
         const panel = buildPanel();
         if (!panel) return;
         setSwapped(true);
+        panel.style.display = '';
         document.body.classList.add('role-swap');
         const who = document.getElementById('swap-who');
         if (who) who.textContent = partnerName();
         const area = document.querySelector('.input-area');
         if (area) area.style.display = 'none';
+        swapPage = 0;
         renderCards();
         sysText('角色翻转已开启：你现在用「' + partnerName() + '」的字卡说话，点右上角「返回」退出');
     }
@@ -264,7 +396,7 @@
         setSwapped(false);
         document.body.classList.remove('role-swap');
         const panel = document.getElementById('swap-panel');
-        if (panel) panel.style.display = 'none';
+        if (panel) panel.style.display = '';
         const area = document.querySelector('.input-area');
         if (area) area.style.display = '';
         sysText('角色翻转结束');
@@ -274,11 +406,13 @@
         if (!isSwapped()) return;
         const panel = buildPanel();
         if (!panel) return;
+        panel.style.display = '';
         document.body.classList.add('role-swap');
         const who = document.getElementById('swap-who');
         if (who) who.textContent = partnerName();
         const area = document.querySelector('.input-area');
         if (area) area.style.display = 'none';
+        swapPage = 0;
         renderCards();
     }
 
@@ -295,11 +429,12 @@
     function mount() {
         const area = document.querySelector('.input-area');
         if (!area) return false;
+        // 按钮统一挂在输入条上层的工具行里
+        const host = document.getElementById('input-tools') || area;
         if (!document.getElementById('patrol-btn')) {
             const b = mkBtn('patrol-btn', 'fa-magnifying-glass', '查岗（定位 / 状态 / 手机）');
             b.addEventListener('click', (e) => { e.preventDefault(); openPatrol(b); });
-            const combo = document.getElementById('combo-btn');
-            (combo && combo.parentElement === area) ? combo.insertAdjacentElement('afterend', b) : area.insertBefore(b, area.firstChild);
+            host.appendChild(b);
         }
         if (!document.getElementById('swap-btn')) {
             const b2 = mkBtn('swap-btn', 'fa-arrows-rotate', '角色翻转（用 TA 的字卡说话）');
@@ -307,8 +442,12 @@
                 e.preventDefault();
                 if (isSwapped()) exitSwap(); else enterSwap();
             });
-            const patrol = document.getElementById('patrol-btn');
-            patrol ? patrol.insertAdjacentElement('afterend', b2) : area.insertBefore(b2, area.firstChild);
+            host.appendChild(b2);
+        }
+        if (!document.getElementById('sleep-btn')) {
+            const b3 = mkBtn('sleep-btn', 'fa-bed', '提醒起床 / 睡觉');
+            b3.addEventListener('click', (e) => { e.preventDefault(); openSleep(b3); });
+            host.appendChild(b3);
         }
         // 折叠「更多」面板里的第二层入口
         const grid = document.querySelector('#collapsed-extras-panel .collapsed-extras-inner > div');
@@ -340,6 +479,20 @@
                 if (isSwapped()) exitSwap(); else enterSwap();
             });
             grid.appendChild(e2);
+
+            const e3 = document.createElement('button');
+            e3.className = 'collapsed-extra-btn';
+            e3.id = 'sleep-btn-extra';
+            e3.title = '提醒起床 / 睡觉';
+            e3.innerHTML = '<i class="fas fa-bed"></i>';
+            e3.addEventListener('click', () => {
+                const p = document.getElementById('collapsed-extras-panel');
+                if (p) p.style.display = 'none';
+                const exp = document.getElementById('collapse-expand-btn');
+                if (exp) exp.classList.remove('open');
+                openSleep(e3);
+            });
+            grid.appendChild(e3);
         }
         return true;
     }
@@ -356,7 +509,10 @@
             if (tries > 40) clearInterval(timer);
         }, 300);
         document.addEventListener('click', (e) => {
-            if (patrolMenu && !e.target.closest('.patrol-menu') && !e.target.closest('#patrol-btn')) closePatrol();
+            if (!patrolMenu) return;
+            if (e.target.closest('.patrol-menu')) return;
+            if (e.target.closest('#patrol-btn, #patrol-btn-extra, #sleep-btn, #sleep-btn-extra')) return;
+            closePatrol();
         });
     }
 
@@ -366,5 +522,5 @@
         boot();
     }
 
-    window.Patrol = { openPatrol, doPatrol, enterSwap, exitSwap };
+    window.Patrol = { openPatrol, doPatrol, openSleep, doSleep, enterSwap, exitSwap };
 })();

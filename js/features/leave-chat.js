@@ -1,0 +1,204 @@
+/**
+ * leave-chat.js —— 退出聊天
+ *
+ * 我方：输入框工具行的「退出聊天」按钮，点了会告诉对方一声，然后回到聊天列表。
+ * 对方：每次回话后有概率自己退出，状态变「已离开」，过一会儿大概率又回来。
+ */
+(function () {
+    'use strict';
+
+    const CFG = {
+        taLeaveChance: 0.045,      // 每次 TA 回话后主动退出的概率
+        taCooldown: 20 * 60 * 1000, // 两次主动退出至少隔 20 分钟
+        taBackChance: 0.65,        // 退出后自己回来的概率
+        taBackDelay: [18000, 55000],
+        myStayChance: 0.45         // 我退出时对方挽留的概率
+    };
+
+    function partnerName() {
+        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
+        catch (e) { return '对方'; }
+    }
+
+    function key() {
+        try { return getStorageKey('chatLeave'); } catch (e) { return 'chatLeave'; }
+    }
+
+    function getState() {
+        try { return JSON.parse(localStorage.getItem(key()) || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function saveState(s) {
+        try { localStorage.setItem(key(), JSON.stringify(s)); } catch (e) { }
+    }
+
+    function notify(text) {
+        if (typeof window.showNotification === 'function') window.showNotification(text, 'info', 2200);
+    }
+
+    function sysText(text) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: null,
+                type: 'system',
+                text: text,
+                timestamp: new Date(),
+                status: 'received',
+                favorited: false,
+                note: null
+            });
+        } catch (e) { }
+    }
+
+    function taSay(text) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: partnerName(),
+                text: text,
+                timestamp: new Date(),
+                status: 'received',
+                type: 'normal',
+                favorited: false,
+                note: null
+            });
+        } catch (e) { }
+    }
+
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    function setPartnerStatus(text, away) {
+        const box = document.getElementById('partner-status');
+        if (!box) return;
+        const span = box.querySelector('span') || box;
+        span.textContent = text;
+        box.classList.toggle('is-away', !!away);
+    }
+
+    /* ---------- 我退出 ---------- */
+    let leaving = false;
+
+    function leaveByMe() {
+        if (leaving) return;
+        leaving = true;
+        setPartnerStatus('在线', false);
+        sysText('你告诉「' + partnerName() + '」，你退出了聊天');
+
+        setTimeout(() => {
+            if (Math.random() < CFG.myStayChance) {
+                taSay(pick(['别走啊。', '等一下，我还没说完。', '在吗？', '……你真走了。']));
+            } else {
+                taSay(pick(['那你去忙吧。', '哦。', '随便你。', '嗯，拜拜。']));
+            }
+        }, 700 + Math.random() * 700);
+
+        setTimeout(() => {
+            leaving = false;
+            try {
+                if (window.ChatList && typeof window.ChatList.open === 'function') {
+                    window.ChatList.open();
+                    notify('你退出了聊天');
+                    return;
+                }
+            } catch (e) { }
+            const back = document.getElementById('chat-back-btn');
+            if (back) back.click();
+        }, 1900);
+    }
+
+    /* ---------- TA 退出 ---------- */
+    function maybeTaLeave() {
+        const st = getState();
+        if (st.taAwayAt) return;
+        if (Date.now() - Number(st.taLeaveAt || 0) < CFG.taCooldown) return;
+        if (Math.random() > CFG.taLeaveChance) return;
+
+        st.taLeaveAt = Date.now();
+        st.taAwayAt = Date.now();
+        saveState(st);
+
+        setPartnerStatus('已离开', true);
+        sysText('「' + partnerName() + '」不想聊了，退出了聊天');
+
+        setTimeout(() => {
+            const s = getState();
+            if (!s.taAwayAt) return;
+            if (Math.random() > CFG.taBackChance) return;
+            taBack();
+        }, CFG.taBackDelay[0] + Math.random() * (CFG.taBackDelay[1] - CFG.taBackDelay[0]));
+    }
+
+    function taBack() {
+        const st = getState();
+        st.taAwayAt = 0;
+        saveState(st);
+        setPartnerStatus('在线', false);
+        sysText('「' + partnerName() + '」又回到聊天了');
+        setTimeout(() => {
+            let line = '';
+            try {
+                if (typeof window.pickCardLine === 'function') line = window.pickCardLine(40, null) || '';
+            } catch (e) { }
+            taSay(line || pick(['刚才说到哪了。', '我回来了。', '算了，还在。']));
+        }, 900);
+    }
+
+    /* TA 回话即视为在线；同时掷一次「TA 想退出」 */
+    function onPartnerReply() {
+        const st = getState();
+        if (st.taAwayAt) {
+            st.taAwayAt = 0;
+            saveState(st);
+            setPartnerStatus('在线', false);
+        }
+        maybeTaLeave();
+    }
+
+    /* ---------- 按钮 ---------- */
+    function mount() {
+        const host = document.getElementById('input-tools');
+        if (!host) return false;
+        let b = document.getElementById('leave-btn');
+        if (!b) {
+            b = document.createElement('button');
+            b.id = 'leave-btn';
+            b.className = 'tool-btn';
+            b.title = '退出聊天（会告诉对方一声）';
+            b.innerHTML = '<i class="fas fa-arrow-right-from-bracket"></i>';
+            b.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                leaveByMe();
+            });
+            host.appendChild(b);
+        }
+        return true;
+    }
+
+    function boot() {
+        into();
+        setInterval(() => { if (sessionReady()) mount(); }, 2000);
+    }
+
+    function into() {
+        mount();
+        // 进站时保证状态是「在线」
+        setPartnerStatus('在线', false);
+    }
+
+    function sessionReady() {
+        try { return !!document.getElementById('input-tools'); } catch (e) { return false; }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+
+    window.LeaveChat = {
+        leave: leaveByMe,
+        onPartnerReply: onPartnerReply
+    };
+})();

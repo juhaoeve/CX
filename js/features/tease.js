@@ -9,14 +9,16 @@
     const ITEMS = [
         { k: 'tomato', emoji: '🍅', name: '番茄' },
         { k: 'poop', emoji: '💩', name: '大便' },
-        { k: 'egg', emoji: '🥚', name: '鸡蛋' }
+        { k: 'egg', emoji: '🥚', name: '鸡蛋' },
+        { k: 'snowball', emoji: '❄️', name: '雪球' }
     ];
 
     const CFG = {
         warnChance: 0.16,       // 每次对方回完话，16% 概率来一张警告
         hitBackChance: 0.45,    // 我扔完，对方 45% 概率扔回来
         cleanAgreeChance: 0.55, // 我请求擦干净时，对方 55% 同意
-        softChance: 0.6         // 求饶后对方 60% 心软
+        softChance: 0.55,       // 求饶后对方 55% 心软，剩下 45% 直接拒绝
+        dodgeChance: 0.4        // 对方扔过来时，40% 概率被你躲开
     };
 
     function esc(s) {
@@ -30,6 +32,11 @@
     }
 
     function rand(a, b) { return a + Math.random() * (b - a); }
+
+    // 消息结构有两套 class，两个都要认
+    const RECV_SEL = '.message-wrapper.received, .message.message-received';
+    const SENT_SEL = '.message-wrapper.sent, .message.message-sent';
+    const ANY_MSG_SEL = '.message-wrapper, .message.message-received, .message.message-sent';
 
     /* ---------- 状态 ---------- */
     function sessionReady() {
@@ -46,8 +53,8 @@
 
     function empty() {
         return {
-            ta: { tomato: 0, poop: 0, egg: 0 },
-            me: { tomato: 0, poop: 0, egg: 0 },
+            ta: { tomato: 0, poop: 0, egg: 0, snowball: 0 },
+            me: { tomato: 0, poop: 0, egg: 0, snowball: 0 },
             target: { ta: '', me: '' }   // 记住扔的是哪一条消息，东西只摞在那条的头像上
         };
     }
@@ -61,8 +68,8 @@
             if (raw) {
                 const o = JSON.parse(raw);
                 state = Object.assign(empty(), o || {});
-                state.ta = Object.assign({ tomato: 0, poop: 0, egg: 0 }, o && o.ta);
-                state.me = Object.assign({ tomato: 0, poop: 0, egg: 0 }, o && o.me);
+                state.ta = Object.assign({ tomato: 0, poop: 0, egg: 0, snowball: 0 }, o && o.ta);
+                state.me = Object.assign({ tomato: 0, poop: 0, egg: 0, snowball: 0 }, o && o.me);
                 state.target = Object.assign({ ta: '', me: '' }, o && o.target);
                 return state;
             }
@@ -94,16 +101,28 @@
             (rest > 0 ? `<span class="more">+${rest}</span>` : '');
     }
 
+    function lastVisible(sel) {
+        const list = document.querySelectorAll(sel);
+        for (let i = list.length - 1; i >= 0; i--) {
+            const el = list[i];
+            if (!el) continue;
+            const r = el.getBoundingClientRect();
+            if (r.height > 0 && getComputedStyle(el).display !== 'none') return el;
+        }
+        return null;
+    }
+
     function targetWrap(who) {
         const st = getState();
         const id = st.target && st.target[who];
         if (id) {
-            const w = document.querySelector('.message-wrapper[data-msg-id="' + String(id).replace(/"/g, '') + '"]');
+            const w = document.querySelector('[data-msg-id="' + String(id).replace(/"/g, '') + '"]');
             if (w) return w;
         }
-        // 目标那条已经不在了（删消息/换会话），就压在最后一条上
-        const all = document.querySelectorAll('.message-wrapper.' + (who === 'ta' ? 'received' : 'sent'));
-        return all.length ? all[all.length - 1] : null;
+        // 优先用真正包住头像的那层（.message-wrapper.received），没有再退回外层
+        const prim = who === 'ta' ? '.message-wrapper.received' : '.message-wrapper.sent';
+        const sec = who === 'ta' ? '.message.message-received' : '.message.message-sent';
+        return lastVisible(prim) || lastVisible(sec);
     }
 
     function paintAll() {
@@ -222,6 +241,14 @@
         setTimeout(() => {
             if (Math.random() < CFG.hitBackChance) {
                 const back = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+                // 躲闪：扔过来的东西有概率被闪开，身上就不会挂
+                if (Math.random() < CFG.dodgeChance) {
+                    addSys(`你侧身躲开了，「${partnerName()}」的${back.name}砸在墙上`);
+                    setTimeout(() => {
+                        taSay(cardLine(40) || '躲得挺快。');
+                    }, 900 + Math.random() * 900);
+                    return;
+                }
                 st.me[back.k] = (st.me[back.k] || 0) + 1;
                 saveState();
                 renderAll();
@@ -262,7 +289,7 @@
                 msg.special.card.result = agree ? `「${partnerName()}」同意了，擦干净了` : `「${partnerName()}」不同意，说留着`;
             }
             if (agree) {
-                getState().ta = { tomato: 0, poop: 0, egg: 0 };
+                getState().ta = { tomato: 0, poop: 0, egg: 0, snowball: 0 };
                 saveState();
                 renderAll();
             }
@@ -313,9 +340,15 @@
         }, 1200 + Math.random() * 1600);
     }
 
+    const HARD_LINES = {
+        eat: ['不吃这套。', '两句好话就想过去？', '把零食交出来再说。', '下次再抓到，一起算。'],
+        lock: ['没收手机。', '求饶也没用，锁屏。', '明天再聊，现在放下。', '说了不听，那就我收着。']
+    };
+
     function resolveWarn(msg, act) {
         const card = msg.special.card;
         const isEat = /偷吃/.test(card.title || '');
+        const kind = isEat ? 'eat' : 'lock';
         if (act === 'plead') {
             msg.special.state = 'plead';
             msg.special.card.result = '你求饶了，等他心软';
@@ -323,12 +356,21 @@
             setTimeout(() => {
                 const soft = Math.random() < CFG.softChance;
                 msg.special.state = soft ? 'soft' : 'hard';
-                msg.special.card.result = soft ? `「${partnerName()}」心软了，说下次不许` : `「${partnerName()}」不接受求饶`;
+                msg.special.card.result = soft
+                    ? `「${partnerName()}」心软了，说下次不许`
+                    : `「${partnerName()}」拒绝了你的求饶`;
                 refresh();
                 setTimeout(() => {
-                    taSay(soft
-                        ? (cardLine(40) || (isEat ? '这次算了。' : '下次记得锁屏。'))
-                        : (cardLine(40) || (isEat ? '不吃这套。' : '没收手机。')));
+                    if (soft) {
+                        taSay(cardLine(40) || (isEat ? '这次算了。' : '下次记得锁屏。'));
+                        return;
+                    }
+                    const pool = HARD_LINES[kind] || HARD_LINES.eat;
+                    taSay(pool[Math.floor(Math.random() * pool.length)]);
+                    // 拒绝之后还会追加一个实际要求，让「被拒」看得出来
+                    setTimeout(() => {
+                        taSay(isEat ? '东西我先收着，明天再给你。' : '手机放客厅，拍张照给我。');
+                    }, 1300);
                 }, 800);
             }, 1500 + Math.random() * 1400);
         } else {
@@ -356,7 +398,7 @@
         const isTa = target === 'ta';
         // 记住点的是哪一条消息，扔上去的东西就摞在它的头像上
         try {
-            const wrap = anchor.closest('.message-wrapper');
+            const wrap = anchor.closest(ANY_MSG_SEL);
             const st = getState();
             if (wrap && wrap.dataset.msgId) {
                 st.target = st.target || { ta: '', me: '' };
@@ -407,7 +449,7 @@
 
         // 点在两条消息的缝里时，按纵向位置找最近的对方消息
         function nearestReceived(y) {
-            const list = document.querySelectorAll('.message-wrapper.received');
+            const list = document.querySelectorAll(RECV_SEL);
             let best = null, bestD = 1e9;
             list.forEach(w => {
                 const r = w.getBoundingClientRect();
@@ -419,13 +461,13 @@
         }
 
         document.addEventListener('dblclick', (e) => {
-            let wrap = e.target.closest('.message-wrapper.received');
+            let wrap = e.target.closest(RECV_SEL);
             if (!wrap) wrap = nearestReceived(e.clientY);
             if (!wrap) return;                                  // 只扔对方
             const av = e.target.closest('.message-avatar');
             const r = wrap.getBoundingClientRect();
             // 连续消息的头像会被合并隐藏，这时双击头像那一块空白也算命中
-            if (!av && e.clientX > r.left + 52) return;
+            if (!av && e.clientX > r.left + 60) return;
             e.preventDefault();
             e.stopPropagation();
             try { window.getSelection && window.getSelection().removeAllRanges(); } catch (err) { }
@@ -448,7 +490,7 @@
         if (act === 'plead' || act === 'ignore') {
             resolveWarn(msg, act);
         } else if (act === 'clean-yes') {
-            getState().me = { tomato: 0, poop: 0, egg: 0 };
+            getState().me = { tomato: 0, poop: 0, egg: 0, snowball: 0 };
             saveState();
             renderAll();
             msg.special.state = 'agree';

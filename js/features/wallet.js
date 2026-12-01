@@ -475,7 +475,8 @@
         if (combo && combo.parentElement === area) {
             combo.insertAdjacentElement('afterend', btn);
         } else {
-            area.insertBefore(btn, area.firstChild);
+            const host = document.getElementById('input-tools') || area;
+            host.appendChild(btn);
         }
         return true;
     }

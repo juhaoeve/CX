@@ -67,6 +67,30 @@
     }
 
     const FLOOR_KEY = () => globalKey('stepsFloor');
+    const MANUAL_KEY = () => globalKey('stepsManual');
+
+    function manualMap() {
+        try {
+            const v = JSON.parse(localStorage.getItem(MANUAL_KEY()) || '{}');
+            return v && typeof v === 'object' ? v : {};
+        } catch (e) { return {}; }
+    }
+
+    function setManualSteps(seed, n) {
+        const key = seed + '|' + todayStr();
+        const map = manualMap();
+        const v = Math.max(0, Math.min(999999, Math.floor(Number(n) || 0)));
+        map[key] = v;
+        try { localStorage.setItem(MANUAL_KEY(), JSON.stringify(map)); } catch (e) { }
+        return v;
+    }
+
+    function clearManualSteps(seed) {
+        const key = seed + '|' + todayStr();
+        const map = manualMap();
+        delete map[key];
+        try { localStorage.setItem(MANUAL_KEY(), JSON.stringify(map)); } catch (e) { }
+    }
 
     function floorMap() {
         try {
@@ -78,6 +102,17 @@
     function liveSteps(seed) {
         const day = todayStr();
         const key = seed + '|' + day;
+
+        // 手动改过的步数：当天就按改的那个数显示，不再自动往上爬
+        const man = manualMap();
+        if (Object.prototype.hasOwnProperty.call(man, key)) {
+            const fixed = Math.max(0, Number(man[key]) || 0);
+            const m2 = floorMap();
+            m2[key] = fixed;
+            try { localStorage.setItem(FLOOR_KEY(), JSON.stringify(m2)); } catch (e) { }
+            return fixed;
+        }
+
         const base = dayBase(seed, day);
         const raw = Math.round(base * dayProgress());
         const map = floorMap();
@@ -346,11 +381,26 @@
         showModalEl(m);
         const list = await allSessionsSteps();
         const mine = mySteps();
+        const taNow = taSteps();
+        const taName = partnerLabel();
         const body = m.querySelector('.ht-body');
         body.innerHTML = `
             <div class="ht-steps-mine">
                 <span class="ht-steps-num">${mine.toLocaleString()}</span>
                 <span class="ht-steps-unit">步 · 我今天</span>
+            </div>
+            <div class="ht-steps-edit">
+                <label class="ht-se-row">
+                    <span>我的步数</span>
+                    <input id="ht-steps-me" type="number" inputmode="numeric" min="0" max="999999" value="${mine}">
+                    <button class="ht-se-btn" data-steps-save="me">改</button>
+                </label>
+                <label class="ht-se-row">
+                    <span>${esc(taName)} 的步数</span>
+                    <input id="ht-steps-ta" type="number" inputmode="numeric" min="0" max="999999" value="${taNow}">
+                    <button class="ht-se-btn" data-steps-save="ta">改</button>
+                </label>
+                <button class="ht-se-restore" id="ht-steps-restore">恢复自动计步</button>
             </div>
             <div class="ht-list">
                 ${list.map(x => `
@@ -363,8 +413,41 @@
                         <div class="ht-bar"><i style="width:${Math.min(100, Math.round(x.steps / 150))}%"></i></div>
                     </div>`).join('') || '<div class="ht-empty">还没有别的梦角</div>'}
             </div>
-            <div class="ht-hint">步数是本地模拟的，每天换一个新数字</div>`;
+            <div class="ht-hint">步数可以自己改，改完当天就按这个数显示</div>`;
+
+        body.querySelectorAll('[data-steps-save]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const isMe = btn.dataset.stepsSave === 'me';
+                const inp = document.getElementById(isMe ? 'ht-steps-me' : 'ht-steps-ta');
+                if (!inp) return;
+                const v = Number(inp.value);
+                if (!Number.isFinite(v) || v < 0) {
+                    try { showNotification('填个 0 以上的数字吧', 'info', 1600); } catch (e) { }
+                    return;
+                }
+                if (isMe) setManualSteps('me', v);
+                else setManualSteps('ta|' + (typeof SESSION_ID !== 'undefined' ? SESSION_ID : 'x'), v);
+                try { showNotification(isMe ? `我的步数改成 ${Math.floor(v)}` : `${taName}的步数改成 ${Math.floor(v)}`, 'success', 1800); } catch (e) { }
+                if (window.HomeTools) window.HomeTools.refresh();
+                openSteps();
+            });
+        });
+
+        const restore = body.querySelector('#ht-steps-restore');
+        if (restore) restore.addEventListener('click', () => {
+            clearManualSteps('me');
+            clearManualSteps('ta|' + (typeof SESSION_ID !== 'undefined' ? SESSION_ID : 'x'));
+            try { showNotification('已恢复自动计步', 'success', 1600); } catch (e) { }
+            if (window.HomeTools) window.HomeTools.refresh();
+            openSteps();
+        });
+
         setTimeout(() => { try { partnerSay('steps'); } catch (e) { } }, 1200);
+    }
+
+    function partnerLabel() {
+        try { if (typeof settings !== 'undefined' && settings.partnerName) return settings.partnerName; } catch (e) { }
+        return '梦角';
     }
 
     /* ============================================================

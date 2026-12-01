@@ -1,0 +1,538 @@
+/**
+ * yellow-card.js —— 黄牌警告
+ *
+ * 规则（纯本地模拟）：
+ *  · 双方各有 3 次向对方出示黄牌的机会；
+ *  · 认错 / 撒娇可以把「已经发给对方」的黄牌消掉一张（有成功率）；
+ *  · 对方头上攒到 3 张，你就有权禁 TA 用字卡 30 秒；
+ *  · 你头上攒到 3 张，TA 有概率禁你 30 秒，你可以求饶（TA 也可能不答应）。
+ */
+(function () {
+    'use strict';
+
+    const CFG = {
+        taThrowBack: 0.5,      // 我出牌后，TA 立刻还一张的概率
+        taAutoThrow: 0.06,     // 每次 TA 回完话，主动甩牌的概率
+        taBanChance: 0.6,      // TA 头上满 3 张后，主动禁我的概率
+        apologizeChance: 0.75, // 认错的成功率
+        cuteChance: 0.6,       // 撒娇的成功率
+        forgiveChance: 0.6,    // 我求饶，TA 松口的概率
+        banSeconds: 30
+    };
+
+    const MAX_CARDS = 3;
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+    }
+
+    function partnerName() {
+        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
+    }
+
+    function sessionReady() {
+        try { if (typeof SESSION_ID !== 'undefined' && SESSION_ID) return true; } catch (e) { }
+        return false;
+    }
+
+    function key() {
+        try { return getStorageKey('yellowCard'); }
+        catch (e) { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'yellowCard'; }
+    }
+
+    function empty() {
+        return {
+            meLeft: MAX_CARDS,     // 我还能出几张
+            taLeft: MAX_CARDS,     // TA 还能出几张
+            onTa: 0,               // TA 头上的黄牌（我发的）
+            onMe: 0,               // 我头上的黄牌（TA 发的）
+            banTaUntil: 0,         // TA 的字卡被禁到什么时候
+            banMeUntil: 0,         // 我的字卡被禁到什么时候
+            refillAt: 0,           // 上次补牌结算时间
+            day: ''                // 上次重置是哪一天
+        };
+    }
+
+    let state = null;
+
+    function todayStr() {
+        const d = new Date();
+        return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    }
+
+    function getState() {
+        if (state) return state;
+        try {
+            const raw = localStorage.getItem(key());
+            if (raw) {
+                state = Object.assign(empty(), JSON.parse(raw) || {});
+                settle();
+                return state;
+            }
+        } catch (e) { }
+        state = empty();
+        state.day = todayStr();
+        state.refillAt = now();
+        return state;
+    }
+
+    /* 补牌：每天 0 点全清（牌数回到 3、头上的牌子归零），平时每 10 分钟补 1 张 */
+    const REFILL_MS = 5 * 60 * 1000;
+
+    function settle() {
+        const st = state;
+        if (!st) return;
+        let changed = false;
+        const day = todayStr();
+        if (st.day !== day) {
+            st.day = day;
+            st.meLeft = MAX_CARDS;
+            st.taLeft = MAX_CARDS;
+            st.onTa = 0;
+            st.onMe = 0;
+            st.refillAt = now();
+            changed = true;
+        }
+        const t = now();
+        if (!st.refillAt) { st.refillAt = t; changed = true; }
+        if (t - Number(st.refillAt) >= REFILL_MS) {
+            const n = Math.floor((t - Number(st.refillAt)) / REFILL_MS);
+            st.meLeft = Math.min(MAX_CARDS, Number(st.meLeft || 0) + n);
+            st.taLeft = Math.min(MAX_CARDS, Number(st.taLeft || 0) + n);
+            st.refillAt = Number(st.refillAt) + n * REFILL_MS;
+            changed = true;
+        }
+        if (changed) save();
+    }
+
+    /* 距离下一张补牌还有多少毫秒 */
+    function nextRefillMs() {
+        const st = getState();
+        if (Number(st.meLeft) >= MAX_CARDS && Number(st.taLeft) >= MAX_CARDS) return 0;
+        const left = REFILL_MS - (now() - Number(st.refillAt || now()));
+        return left > 0 ? left : 0;
+    }
+
+    function save() {
+        try { localStorage.setItem(key(), JSON.stringify(getState())); } catch (e) { }
+    }
+
+    function now() { return Date.now(); }
+
+    /* ---------- 对外：字卡是否被禁 ---------- */
+    function taBlockedMs() {
+        const t = getState().banTaUntil - now();
+        return t > 0 ? t : 0;
+    }
+
+    function meBlockedMs() {
+        const t = getState().banMeUntil - now();
+        return t > 0 ? t : 0;
+    }
+
+    /* ---------- 消息 ---------- */
+    function addSys(text) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: null,
+                type: 'system',
+                text: text,
+                timestamp: new Date(),
+                status: 'received'
+            });
+        } catch (e) { }
+    }
+
+    function taSay(text) {
+        if (!text) return;
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: partnerName(),
+                text: text,
+                timestamp: new Date(),
+                status: 'received',
+                favorited: false,
+                note: null,
+                type: 'normal'
+            });
+        } catch (e) { }
+    }
+
+    function taCard(card) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: partnerName(),
+                text: '',
+                type: 'normal',
+                special: { kind: 'card', card: card, state: 'pending' },
+                timestamp: new Date(),
+                status: 'received',
+                favorited: false,
+                note: null
+            });
+            if (typeof playSound === 'function') { try { playSound('message'); } catch (e) { } }
+        } catch (e) { }
+    }
+
+    function refresh() {
+        try { if (typeof renderMessages === 'function') renderMessages(true); } catch (e) { }
+        try { if (typeof saveData === 'function') saveData(); } catch (e) { }
+    }
+
+    function notify(text) {
+        if (typeof window.showNotification === 'function') window.showNotification(text, 'info', 2600);
+    }
+
+    function cardLine() {
+        try {
+            if (typeof window.pickCardLine === 'function') {
+                const t = window.pickCardLine(40, null);
+                if (t) return t;
+            }
+        } catch (e) { }
+        return '';
+    }
+
+    /* ---------- 我出黄牌 ---------- */
+    function issue(anchor) {
+        closeMenu();
+        const st = getState();
+        if (meLeft(st) <= 0) {
+            const mins = Math.max(1, Math.ceil(nextRefillMs() / 60000));
+            notify(`你的黄牌用完了，约 ${mins} 分钟后补一张`);
+            return;
+        }
+        st.meLeft = Math.max(0, st.meLeft - 1);
+        st.onTa = Math.min(MAX_CARDS, st.onTa + 1);
+        save();
+        addSys(`你向「${partnerName()}」出示了一张黄牌（TA 头上 ${st.onTa}/${MAX_CARDS}）`);
+        refresh();
+
+        if (st.onTa >= MAX_CARDS) {
+            setTimeout(() => {
+                addSys(`「${partnerName()}」头上三张了，你可以禁 TA 用字卡 30 秒`);
+                refresh();
+            }, 700);
+        }
+
+        // TA 的反应：可能立刻还一张
+        setTimeout(() => {
+            if (Math.random() < CFG.taThrowBack && taLeft(st) > 0) {
+                st.taLeft = Math.max(0, st.taLeft - 1);
+                st.onMe = Math.min(MAX_CARDS, st.onMe + 1);
+                save();
+                addSys(`「${partnerName()}」也甩了一张黄牌给你（你头上 ${st.onMe}/${MAX_CARDS}）`);
+                refresh();
+                taSay(cardLine() || '你也有份。');
+                if (st.onMe >= MAX_CARDS) setTimeout(taBanMe, 1200 + Math.random() * 1200);
+            } else {
+                taSay(cardLine() || '你认真的？');
+            }
+        }, 900 + Math.random() * 1400);
+    }
+
+    function meLeft(st) { return Number(st.meLeft || 0); }
+    function taLeft(st) { return Number(st.taLeft || 0); }
+
+    /* ---------- 认错 / 撒娇：消掉我发给 TA 的牌 ---------- */
+    function soften(kind) {
+        closeMenu();
+        const st = getState();
+        if (st.onTa <= 0) {
+            notify('TA 头上没有你发的黄牌');
+            return;
+        }
+        const isApology = kind === 'apologize';
+        const ok = Math.random() < (isApology ? CFG.apologizeChance : CFG.cuteChance);
+        addSys(isApology ? '你认错：刚才是我不对' : '你开始撒娇');
+        if (ok) {
+            st.onTa = Math.max(0, st.onTa - 1);
+            save();
+            refresh();
+            setTimeout(() => {
+                addSys(`「${partnerName()}」把一张黄牌收回去了（TA 头上 ${st.onTa}/${MAX_CARDS}）`);
+                refresh();
+                taSay(cardLine() || (isApology ? '知道错就好。' : '就这一次。'));
+            }, 900);
+        } else {
+            refresh();
+            setTimeout(() => {
+                addSys(isApology ? '「' + partnerName() + '」没接受你的认错' : '「' + partnerName() + '」不吃你这一套');
+                refresh();
+                taSay(cardLine() || (isApology ? '现在说这些晚了。' : '撒娇没用。'));
+            }, 900);
+        }
+    }
+
+    /* ---------- 我禁 TA 用字卡 ---------- */
+    function banTa() {
+        closeMenu();
+        const st = getState();
+        if (st.onTa < MAX_CARDS) {
+            notify('TA 头上还没攒够 3 张黄牌');
+            return;
+        }
+        st.banTaUntil = now() + CFG.banSeconds * 1000;
+        st.onTa = 0;
+        save();
+        addSys(`你禁了「${partnerName()}」的字卡，${CFG.banSeconds} 秒内 TA 不能甩字卡`);
+        refresh();
+        setTimeout(() => taSay(cardLine() || '行，你等着。'), 900 + Math.random() * 900);
+        tick();
+    }
+
+    /* ---------- TA 禁我用字卡 ---------- */
+    function taBanMe() {
+        const st = getState();
+        if (st.onMe < MAX_CARDS) return;
+        if (Math.random() > CFG.taBanChance) return;
+        st.banMeUntil = now() + CFG.banSeconds * 1000;
+        save();
+        taCard({
+            title: '黄牌禁言 · 30 秒',
+            head: 'yellow',
+            text: `三张了。${CFG.banSeconds} 秒内不许你用字卡说话。`,
+            options: [
+                { v: 'yc-plead', label: '求饶', tone: 'yes' },
+                { v: 'yc-hold', label: '硬扛', tone: 'no' }
+            ]
+        });
+        refresh();
+        tick();
+    }
+
+    /* ---------- 我求 TA 解除 ---------- */
+    function pleadBan(msg) {
+        const st = getState();
+        const ok = Math.random() < CFG.forgiveChance;
+        if (msg) {
+            msg.special.state = ok ? 'agree' : 'refuse';
+            msg.special.card.result = ok ? `「${partnerName()}」松口了，解除了禁言` : `「${partnerName()}」不答应，禁言继续`;
+        }
+        if (ok) {
+            st.banMeUntil = 0;
+            st.onMe = 0;
+            save();
+            refresh();
+            setTimeout(() => taSay(cardLine() || '这次算了。'), 800);
+        } else {
+            save();
+            refresh();
+            setTimeout(() => taSay(cardLine() || '求饶也没用。'), 800);
+        }
+    }
+
+    function holdBan(msg) {
+        const st = getState();
+        if (msg) {
+            msg.special.state = 'hold';
+            msg.special.card.result = '你选择硬扛，禁言继续';
+        }
+        st.banMeUntil = now() + CFG.banSeconds * 1000;
+        save();
+        refresh();
+        setTimeout(() => taSay(cardLine() || '那就受着。'), 800);
+    }
+
+    /* ---------- TA 主动甩牌 ---------- */
+    function maybeTaThrow() {
+        if (!sessionReady()) return;
+        const st = getState();
+        if (Number(st.banMeUntil) > now()) return;   // 正在禁言里就别叠加了
+        if (Math.random() > CFG.taAutoThrow) return;
+        if (taLeft(st) <= 0) return;
+        st.taLeft = Math.max(0, st.taLeft - 1);
+        st.onMe = Math.min(MAX_CARDS, st.onMe + 1);
+        save();
+        setTimeout(() => {
+            addSys(`「${partnerName()}」甩了一张黄牌给你（你头上 ${st.onMe}/${MAX_CARDS}）`);
+            refresh();
+            if (st.onMe >= MAX_CARDS) setTimeout(taBanMe, 1400);
+        }, 1400 + Math.random() * 1800);
+    }
+
+    /* ---------- 菜单 ---------- */
+    let menu = null;
+
+    function closeMenu() {
+        if (menu) { menu.remove(); menu = null; }
+    }
+
+    function openMenu(anchor) {
+        closeMenu();
+        const st = getState();
+        const onTa = st.onTa, onMe = st.onMe;
+        const left = meLeft(st);
+        const refill = nextRefillMs();
+        const empty = left <= 0;
+        menu = document.createElement('div');
+        menu.className = 'tease-menu yc-menu';
+        menu.innerHTML = `
+            <div class="tease-menu-title">黄牌警告</div>
+            <div class="yc-stat">我能出 ${left} 张 · TA 能出 ${taLeft(st)} 张</div>
+            <div class="yc-stat">TA 头上 ${onTa}/${MAX_CARDS} · 我头上 ${onMe}/${MAX_CARDS}</div>
+            ${refill > 0 ? `<div class="yc-stat yc-refill">${empty ? '牌用完了 · ' : ''}约 ${Math.max(1, Math.ceil(refill / 60000))} 分钟后补一张</div>` : ''}
+            <button class="tease-item" data-yc="throw" ${left <= 0 ? 'disabled' : ''}>
+                <span class="tease-emoji">🟨</span><span class="tease-name">出示黄牌</span>
+            </button>
+            ${onTa > 0 ? `<button class="tease-item" data-yc="apologize">
+                <span class="tease-emoji">🙇</span><span class="tease-name">认错（收一张回来）</span>
+            </button>
+            <button class="tease-item" data-yc="cute">
+                <span class="tease-emoji">🥺</span><span class="tease-name">撒娇（收一张回来）</span>
+            </button>` : ''}
+            ${onTa >= MAX_CARDS ? `<button class="tease-item" data-yc="ban">
+                <span class="tease-emoji">🚫</span><span class="tease-name">禁 TA 用字卡 ${CFG.banSeconds} 秒</span>
+            </button>` : ''}
+            ${onMe > 0 ? `<button class="tease-item" data-yc="beg">
+                <span class="tease-emoji">🙏</span><span class="tease-name">求 TA 收牌</span>
+            </button>` : ''}
+        `;
+        document.body.appendChild(menu);
+        const r = anchor.getBoundingClientRect();
+        const w = menu.offsetWidth || 200;
+        let leftPos = r.left + r.width / 2 - w / 2;
+        leftPos = Math.max(8, Math.min(leftPos, window.innerWidth - w - 8));
+        let top = r.top - (menu.offsetHeight || 260) - 8;
+        if (top < 8) top = r.bottom + 8;
+        menu.style.left = leftPos + 'px';
+        menu.style.top = top + 'px';
+
+        menu.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-yc]');
+            if (!b || b.disabled) return;
+            const act = b.dataset.yc;
+            if (act === 'throw') issue(b);
+            else if (act === 'apologize') soften('apologize');
+            else if (act === 'cute') soften('cute');
+            else if (act === 'ban') banTa();
+            else if (act === 'beg') begTa();
+        });
+    }
+
+    /* 我求 TA 撕掉我头上的牌（不是禁言求饶，是清牌） */
+    function begTa() {
+        closeMenu();
+        const st = getState();
+        if (st.onMe <= 0) return;
+        addSys('你求 TA 把黄牌收回去');
+        const ok = Math.random() < 0.55;
+        setTimeout(() => {
+            if (ok) {
+                st.onMe = Math.max(0, st.onMe - 1);
+                save();
+                addSys(`「${partnerName()}」撕掉了一张（你头上 ${st.onMe}/${MAX_CARDS}）`);
+                taSay(cardLine() || '就这一次。');
+            } else {
+                addSys(`「${partnerName()}」不同意收牌`);
+                taSay(cardLine() || '自己受着。');
+            }
+            refresh();
+        }, 1100 + Math.random() * 900);
+    }
+
+    /* ---------- 挂按钮 ---------- */
+    function mount() {
+        if (document.getElementById('yellow-btn')) return true;
+        const host = document.getElementById('input-tools') || document.querySelector('.input-area');
+        if (!host) return false;
+        const b = document.createElement('button');
+        b.id = 'yellow-btn';
+        b.className = 'attachment-btn input-btn collapse-hideable';
+        b.title = '黄牌警告';
+        b.innerHTML = '<i class="fas fa-flag"></i>';
+        b.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (menu) { closeMenu(); return; }
+            openMenu(b);
+        });
+        host.appendChild(b);
+        return true;
+    }
+
+    document.addEventListener('click', (e) => {
+        if (menu && !e.target.closest('.yc-menu') && !e.target.closest('#yellow-btn')) closeMenu();
+
+        const btn = e.target.closest('[data-card-act]');
+        if (!btn) return;
+        const act = btn.dataset.cardAct;
+        if (act !== 'yc-plead' && act !== 'yc-hold') return;
+        e.preventDefault();
+        e.stopPropagation();
+        let msg = null;
+        try {
+            msg = (messages || []).find(m => String(m.id) === String(btn.dataset.cardId)) || null;
+        } catch (err) { }
+        if (!msg || !msg.special || msg.special.state !== 'pending') return;
+        if (act === 'yc-plead') pleadBan(msg);
+        else holdBan(msg);
+    }, true);
+
+    /* ---------- 禁言到期提示 ---------- */
+    function tick() {
+        getState();
+        settle();
+        const st = getState();
+        let dirty = false;
+        if (Number(st.banTaUntil) > 0 && Number(st.banTaUntil) <= now()) {
+            st.banTaUntil = 0;
+            dirty = true;
+            addSys(`「${partnerName()}」的字卡解禁了`);
+            refresh();
+        }
+        if (Number(st.banMeUntil) > 0 && Number(st.banMeUntil) <= now()) {
+            st.banMeUntil = 0;
+            dirty = true;
+            addSys('你的字卡解禁了');
+            refresh();
+        }
+        if (dirty) save();
+    }
+
+    function boot() {
+        let tries = 0;
+        const timer = setInterval(() => {
+            tries++;
+            if (sessionReady()) {
+                mount();
+                clearInterval(timer);
+                tick();
+            } else if (tries > 100) {
+                clearInterval(timer);
+            }
+        }, 200);
+        if (sessionReady()) {
+            clearInterval(timer);
+            mount();
+            tick();
+        }
+        setInterval(() => {
+            if (sessionReady()) {
+                mount();
+                tick();
+            }
+        }, 2000);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+
+    window.YellowCard = {
+        openMenu,
+        issue,
+        soften,
+        banTa,
+        maybeTaThrow,
+        taBlockedMs,
+        meBlockedMs,
+        get state() { return Object.assign({}, getState()); }
+    };
+})();

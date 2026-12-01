@@ -19,8 +19,8 @@
     <script src="https://cdn.bootcdn.net/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=1209a">
-    <link rel="stylesheet" href="css/home.css?v=1209a">
+    <link rel="stylesheet" href="css/styles.css?v=1211k">
+    <link rel="stylesheet" href="css/home.css?v=1211k">
 
     <style id="css-live-preview-style"></style>
 </head>
@@ -335,13 +335,16 @@
             </div>
         </div>
         <div class="input-area">
+    <div class="input-tools" id="input-tools">
     <button id="collapse-expand-btn" title="展开更多" style="display:none;width:36px;height:36px;border:none;border-radius:50%;cursor:pointer;background:rgba(var(--accent-color-rgb),0.12);color:var(--accent-color);font-size:14px;transition:all 0.25s;flex-shrink:0;align-items:center;justify-content:center;" onclick="window.toggleCollapsedExtras && window.toggleCollapsedExtras()"><i class="fas fa-chevron-up"></i></button>
     <button class="attachment-btn input-btn collapse-hideable" id="attachment-btn" title="发送图片"><i class="fas fa-image"></i></button>
     
     <button class="combo-btn input-btn collapse-hideable" id="combo-btn" title="表情 & 拍一拍">
         <i class="fas fa-laugh-beam"></i>
     </button>
+    </div>
 
+    <div class="input-row">
     <textarea class="message-input" id="message-input" placeholder="" rows="1"></textarea>
     
     <div class="input-buttons">
@@ -362,6 +365,7 @@
             <div class="combo-content-area" id="combo-content-area">
             </div>
         </div>
+    </div>
     </div>
     <input type="file" id="image-input" class="file-input" accept="image/*">
     <input type="file" id="my-sticker-quick-upload" class="file-input" accept="image/*" multiple>
@@ -2222,42 +2226,46 @@
 
 <div id="dg-editor-modal" style="display:none;"></div>
     <!-- == 核心层 == -->
-    <script src="js/config.js?v=1209a"></script>
-    <script src="js/utils.js?v=1209a"></script>
-    <script src="js/backup-engine.js?v=1209a"></script>
-    <script src="js/state.js?v=1209a"></script>
-    <script src="js/core.js?v=1209a"></script>
+    <script src="js/config.js?v=1211k"></script>
+    <script src="js/utils.js?v=1211k"></script>
+    <script src="js/backup-engine.js?v=1211k"></script>
+    <script src="js/state.js?v=1211k"></script>
+    <script src="js/core.js?v=1211k"></script>
 
     <!-- == 功能模块 == -->
-    <script src="js/features/mood.js?v=1209a"></script>
-    <script src="js/features/envelope.js?v=1209a"></script>
-    <script src="js/features/reply-library.js?v=1209a"></script>
-    <script src="js/features/theme-editor.js?v=1209a"></script>
-    <script src="js/features/group-chat.js?v=1209a"></script>
-    <script src="js/features/call.js?v=1209a"></script>
+    <script src="js/features/mood.js?v=1211k"></script>
+    <script src="js/features/envelope.js?v=1211k"></script>
+    <script src="js/features/reply-library.js?v=1211k"></script>
+    <script src="js/features/theme-editor.js?v=1211k"></script>
+    <script src="js/features/group-chat.js?v=1211k"></script>
+    <script src="js/features/call.js?v=1211k"></script>
 
     <!-- == 主页 与 朋友圈 == -->
-    <script src="js/features/card-pool.js?v=1209a"></script>
-    <script src="js/features/fun-extras.js?v=1209a"></script>
-    <script src="js/features/moments.js?v=1209a"></script>
-    <script src="js/features/home-tools.js?v=1209a"></script>
-    <script src="js/features/home.js?v=1209a"></script>
-    <script src="js/features/chat-list.js?v=1209a"></script>
-    <script src="js/features/music-room.js?v=1209a"></script>
-    <script src="js/features/novel-room.js?v=1209a"></script>
-    <script src="js/features/game-room.js?v=1209a"></script>
-    <script src="js/features/card-tricks.js?v=1209a"></script>
-    <script src="js/features/wallet.js?v=1209a"></script>
-    <script src="js/features/tease.js?v=1209a"></script>
-    <script src="js/features/patrol.js?v=1209a"></script>
+    <script src="js/features/card-pool.js?v=1211k"></script>
+    <script src="js/features/fun-extras.js?v=1211k"></script>
+    <script src="js/features/moments.js?v=1211k"></script>
+    <script src="js/features/home-tools.js?v=1211k"></script>
+    <script src="js/features/home.js?v=1211k"></script>
+    <script src="js/features/chat-list.js?v=1211k"></script>
+    <script src="js/features/music-room.js?v=1211k"></script>
+    <script src="js/features/novel-room.js?v=1211k"></script>
+    <script src="js/features/game-room.js?v=1211k"></script>
+    <script src="js/features/card-tricks.js?v=1211k"></script>
+    <script src="js/features/wallet.js?v=1211k"></script>
+    <script src="js/features/tease.js?v=1211k"></script>
+    <script src="js/features/yellow-card.js?v=1211k"></script>
+    <script src="js/features/patrol.js?v=1211k"></script>
+    <script src="js/features/location-map.js?v=1211k"></script>
+    <script src="js/features/leave-chat.js?v=1211k"></script>
+    <script src="js/features/ta-letter.js?v=1211k"></script>
 
     <!-- == 合并模块 == -->
-    <script src="js/games.js?v=1209a"></script> 
-    <script src="js/features.js?v=1209a"></script> 
-    <script src="js/data.js?v=1209a"></script>
-    <script src="js/onboarding.js?v=1209a"></script> 
-    <script src="js/listeners.js?v=1209a"></script>
-    <script src="js/app.js?v=1209a"></script>
+    <script src="js/games.js?v=1211k"></script> 
+    <script src="js/features.js?v=1211k"></script> 
+    <script src="js/data.js?v=1211k"></script>
+    <script src="js/onboarding.js?v=1211k"></script> 
+    <script src="js/listeners.js?v=1211k"></script>
+    <script src="js/app.js?v=1211k"></script>
 </body>
 </html>
 

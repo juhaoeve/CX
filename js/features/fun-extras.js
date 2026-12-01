@@ -134,6 +134,14 @@
         if (window.Tease && typeof window.Tease.maybeWarn === 'function') {
             try { window.Tease.maybeWarn(); } catch (e) { }
         }
+        // 黄牌：TA 偶尔主动甩一张给你
+        if (window.YellowCard && typeof window.YellowCard.maybeTaThrow === 'function') {
+            try { window.YellowCard.maybeTaThrow(); } catch (e) { }
+        }
+        // 退出聊天：TA 偶尔不想聊了，也会因为回话而恢复在线
+        if (window.LeaveChat && typeof window.LeaveChat.onPartnerReply === 'function') {
+            try { window.LeaveChat.onPartnerReply(); } catch (e) { }
+        }
         const roll = Math.random();
         if (roll < CFG.moneyChance) {
             maybeMoney();

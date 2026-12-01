@@ -990,7 +990,17 @@
         try {
             box.scrollTop = box.scrollHeight;
             const panel = box.closest('.gm-view');
-            if (panel) panel.scrollTop = panel.scrollHeight;
+            if (!panel) return;
+            // 只做「刚好把最新气泡露出来」的最小滚动，避免把棋盘整个顶出视野
+            const pr = panel.getBoundingClientRect();
+            const br = box.getBoundingClientRect();
+            if (!br.height || !pr.height) return;
+            const pad = 8;
+            if (br.bottom > pr.bottom - pad) {
+                panel.scrollTop += Math.ceil(br.bottom - pr.bottom + pad);
+            } else if (br.top < pr.top + pad) {
+                panel.scrollTop -= Math.ceil(pr.top - br.top + pad);
+            }
         } catch (e) { }
     }
 
@@ -1318,10 +1328,10 @@
     const FC_COLORS = [FC_RED, FC_YELLOW, FC_GREEN, FC_BLUE];
     // 红臂（左）→ 黄臂（上）→ 绿臂（右）→ 蓝臂（下），每臂都由外端进、向内收
     const FC_RC = [
-        [7, 0], [7, 1], [7, 2], [7, 3], [7, 4], [7, 5],
-        [0, 7], [1, 7], [2, 7], [3, 7], [4, 7], [5, 7],
-        [7, 14], [7, 13], [7, 12], [7, 11], [7, 10], [7, 9],
-        [14, 7], [13, 7], [12, 7], [11, 7], [10, 7], [9, 7]
+        [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5],
+        [0, 8], [1, 8], [2, 8], [3, 8], [4, 8], [5, 8],
+        [8, 14], [8, 13], [8, 12], [8, 11], [8, 10], [8, 9],
+        [14, 8], [13, 8], [12, 8], [11, 8], [10, 8], [9, 8]
     ];
     const FC_ARM_COLORS = [FC_RED, FC_YELLOW, FC_GREEN, FC_BLUE];
     let fcPlayers = [];
@@ -1338,17 +1348,17 @@
     function fcBuildBoard() {
         const board = document.getElementById('fc-board');
         if (!board) return;
-        const pads = '<span class="fc-pad"></span>'.repeat(4);
-        const base = (area, color) =>
-            '<div class="fc-base" style="grid-area:' + area + ';background:' + color + '1a;border:1.5px solid ' + color + '80;color:' + color + '">' +
-            pads + '<em class="fc-plane">✈</em></div>';
+        const pads = () => [0, 1, 2, 3].map(k => `<span class="fc-pad" data-pad="${k}"></span>`).join('');
+        const base = (area, color, bi) =>
+            '<div class="fc-base" data-base="' + bi + '" style="grid-area:' + area + ';background:' + color + '1a;border:1.5px solid ' + color + '80;color:' + color + '">' +
+            pads() + '<em class="fc-plane">✈</em></div>';
         const lane = (area, color) => `<div class="fc-lane" style="grid-area:${area};background:${color}10"></div>`;
 
         let html = '';
-        html += base('1 / 1 / 7 / 7', FC_RED);        // 左上 红
-        html += base('1 / 10 / 7 / 16', FC_YELLOW);   // 右上 黄
-        html += base('10 / 10 / 16 / 16', FC_GREEN);  // 右下 绿
-        html += base('10 / 1 / 16 / 7', FC_BLUE);     // 左下 蓝
+        html += base('1 / 1 / 7 / 7', FC_RED, 0);        // 左上 红
+        html += base('1 / 10 / 7 / 16', FC_YELLOW, 1);   // 右上 黄
+        html += base('10 / 10 / 16 / 16', FC_GREEN, 2);  // 右下 绿
+        html += base('10 / 1 / 16 / 7', FC_BLUE, 3);     // 左下 蓝
         html += lane('1 / 7 / 7 / 10', FC_YELLOW);    // 上跑道带
         html += lane('7 / 10 / 10 / 16', FC_GREEN);   // 右跑道带
         html += lane('10 / 7 / 16 / 10', FC_BLUE);    // 下跑道带
@@ -1370,24 +1380,31 @@
             el.innerHTML = '';
             el.classList.remove('fc-start');
         });
+        board.querySelectorAll('.fc-pad').forEach(el => { el.innerHTML = ''; el.classList.remove('has-piece'); });
         fcPlayers.forEach((p, pi) => {
-            const cell = board.querySelector(`.fc-cell[data-i="${p.pos}"]`);
-            if (cell) {
-                const dot = document.createElement('span');
-                dot.className = 'fc-piece';
-                dot.style.background = p.color;
-                dot.innerHTML = '<i>✈</i>';
-                cell.appendChild(dot);
+            const dot = document.createElement('span');
+            dot.className = 'fc-piece';
+            dot.style.background = p.color;
+            dot.innerHTML = '<i>✈</i>';
+            if (p.base) {
+                // 还在基地：只有掷到 6 才能起飞
+                const baseEl = board.querySelector('.fc-base[data-base="' + (pi % 4) + '"]');
+                const pad = baseEl && baseEl.querySelector('.fc-pad[data-pad="' + (pi % 4) + '"]');
+                if (pad) { pad.classList.add('has-piece'); pad.appendChild(dot); }
+            } else {
+                const cell = board.querySelector(`.fc-cell[data-i="${p.pos}"]`);
+                if (cell) cell.appendChild(dot);
             }
         });
         fcPlayers.forEach(p => {
+            if (p.base) return;
             const c = board.querySelector(`.fc-cell[data-i="${p.start}"]`);
             if (c) c.classList.add('fc-start');
         });
         const opp = document.getElementById('fc-opp');
         if (opp) {
             opp.innerHTML = fcPlayers.map(p =>
-                `<span class="fc-mini"><i style="background:${p.color}"></i>${esc(p.name)} ${Math.min(p.steps, FC_N)}/${FC_N}</span>`
+                `<span class="fc-mini"><i style="background:${p.color}"></i>${esc(p.name)} ${p.base ? '基地' : Math.min(p.steps, FC_N) + '/' + FC_N}</span>`
             ).join('');
         }
     }
@@ -1454,6 +1471,8 @@
             p.start = Math.round(i * FC_N / n) % FC_N;
             p.steps = 0;
             p.pos = p.start;
+            p.base = true;          // 都停在基地，掷到 6 才起飞
+            p.sixStreak = 0;
         });
         fcTurn = 0;
         fcBusy = false;
@@ -1463,8 +1482,10 @@
         fcBuildBoard();
         fcRender();
         fcDice(1);
-        fcStatus('轮到你先掷骰子');
+        fcStatus('轮到你先掷骰子 · 掷到 6 才能起飞');
         fcSetRoll(true);
+        const view = document.getElementById('gm-view-fly');
+        if (view) { view.scrollTop = 0; setTimeout(() => { view.scrollTop = 0; }, 60); }
         const hello = strictCardLine(40);
         if (hello) fcSay(hello, 'ta', fcPlayers[1] ? fcPlayers[1].name : '');
     }
@@ -1476,7 +1497,7 @@
         if (!p) return;
         if (p.key === 'me') {
             fcBusy = false;
-            fcStatus('轮到你了，掷骰子吧');
+            fcStatus(p.base ? '轮到你了 · 掷到 6 才能起飞' : '轮到你了，掷骰子吧');
             fcSetRoll(true);
         } else {
             fcBusy = true;
@@ -1494,27 +1515,54 @@
                 const line = strictCardLine(40);
                 if (line) setTimeout(() => fcSay(line, 'ta', p.name), 380);
             }
-            fcMove(p, n, () => fcEndTurn());
+            fcMove(p, n, () => fcAfterMove(p, n));
         });
+    }
+
+    function fcStomp(p) {
+        const victims = fcPlayers.filter(o => o !== p && !o.base && o.pos === p.pos);
+        if (!victims.length) return;
+        victims.forEach(v => {
+            v.base = true;
+            v.steps = 0;
+            v.pos = v.start;
+            v.sixStreak = 0;
+            fcSay(`${v.name} 被踩回基地`, 'ta');
+        });
+        const who = p.key === 'me' ? '你' : p.name;
+        fcStatus(`<b>${esc(who)}</b> 踩到 ${victims.map(v => esc(v.name)).join('、')}，打回出发点`);
+        fcRender();
     }
 
     function fcMove(p, n, done) {
         fcBusy = true;
         fcSetRoll(false);
+        const who = p.key === 'me' ? '你' : p.name;
+
+        // 在基地：只有掷到 6 才能起飞
+        if (p.base) {
+            if (n !== 6) {
+                fcStatus(`<b>${esc(who)}</b> 掷出 ${n}，还没到 6，飞不了`);
+                fcSay(p.key === 'me' ? `${n} 点，起飞要 6。` : `${n} 点，还飞不了。`, p.key === 'me' ? 'me' : 'ta', p.key === 'me' ? '' : p.name);
+                setTimeout(done, 520);
+                return;
+            }
+            p.base = false;
+            p.steps = 0;
+            p.pos = p.start;
+            fcRender();
+            fcStatus(`<b>${esc(who)}</b> 掷出 6，起飞！`);
+            fcSay(p.key === 'me' ? '6，走你。' : '起飞了。', p.key === 'me' ? 'me' : 'ta', p.key === 'me' ? '' : p.name);
+            setTimeout(() => { fcStomp(p); done(); }, 420);
+            return;
+        }
+
         let left = n;
         const step = () => {
             if (fcOver) return;
             if (left <= 0) {
-                // 撞子：落点上还有别人就把他撞回去三格
-                const victims = fcPlayers.filter(o => o !== p && o.pos === p.pos);
-                if (victims.length) {
-                    victims.forEach(v => {
-                        v.steps = Math.max(0, v.steps - 3);
-                        v.pos = (v.start + v.steps) % FC_N;
-                        fcSay(`${v.name} 被撞回 ${Math.min(3, v.steps + 3)} 格`, 'ta');
-                    });
-                    fcRender();
-                }
+                // 踩子：落点上有别人的棋子，直接打回他的出发点
+                fcStomp(p);
                 if (p.steps >= FC_N) {
                     fcOver = true;
                     fcBusy = false;
@@ -1535,6 +1583,30 @@
         step();
     }
 
+    // 掷出 6 可以再掷一次（连掷三个 6 本轮作废）
+    function fcAfterMove(p, n) {
+        if (fcOver) return;
+        if (n === 6) {
+            p.sixStreak = (p.sixStreak || 0) + 1;
+            if (p.sixStreak < 3) {
+                if (p.key === 'me') {
+                    fcBusy = false;
+                    fcSetRoll(true);
+                    fcStatus('掷出 6，再掷一次');
+                } else {
+                    fcBusy = true;
+                    fcSetRoll(false);
+                    fcStatus(`<b>${esc(p.name)}</b> 掷出 6，再掷一次…`);
+                    setTimeout(() => fcTaTurn(p), 850);
+                }
+                return;
+            }
+            fcStatus(`<b>${esc(p.key === 'me' ? '你' : p.name)}</b> 连掷三个 6，这轮不算`);
+        }
+        p.sixStreak = 0;
+        fcEndTurn();
+    }
+
     function flyInit() {
         fcBuildBoard();
         const roll = document.getElementById('fc-roll');
@@ -1549,7 +1621,7 @@
                 fcSetRoll(false);
                 fcRollAnim((n) => {
                     fcSay(`你掷出 ${n}`, 'me');
-                    fcMove(p, n, () => fcEndTurn());
+                    fcMove(p, n, () => fcAfterMove(p, n));
                 });
             });
         }
@@ -1561,6 +1633,8 @@
                 fcStart(fcLastPeople);
             });
         }
+        const fv = document.getElementById('gm-view-fly');
+        if (fv) { fv.scrollTop = 0; setTimeout(() => { if (fv.scrollTop > 0) fv.scrollTop = 0; }, 80); }
     }
 
     /* ============================================================

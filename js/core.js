@@ -333,8 +333,6 @@ const loadData = async () => {
         const savedPokeGroups = getVal(19);
         const savedStatusGroups = getVal(20);
 
-        if (savedPartnerPersonas) partnerPersonas = savedPartnerPersonas;
-
         if (savedSettings) Object.assign(settings, savedSettings);
 
         if (settings.showPartnerNameInChat !== undefined) {
@@ -1688,24 +1686,7 @@ if (!isBatchMode && type === 'normal') {
                 _updateReadReceiptsDOM(); throttledSaveData();
             }
 
-if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
-                const currentPool = [
-                    ...partnerPersonas
-                ];
-                if(currentPool.length > 0) {
-                     const nextPersona = currentPool[Math.floor(Math.random() * currentPool.length)];
-                     
-                     settings.partnerName = nextPersona.name;
-                     DOMElements.partner.name.textContent = nextPersona.name;
-                     
-                     if (nextPersona.avatar) {
-                         updateAvatar(DOMElements.partner.avatar, nextPersona.avatar);
-                         localforage.setItem(getStorageKey('partnerAvatar'), nextPersona.avatar);
-                     }
-                     throttledSaveData();
-                }
-            }
-            if (Math.random() < 0.03) {
+if (Math.random() < 0.03) {
                 // ── 对方拍一拍：调用提取的通用函数（同时供 /测试拍一拍 指令使用）──
                 if (typeof window._triggerPartnerPoke === 'function') window._triggerPartnerPoke();
                 return;
