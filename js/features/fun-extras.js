@@ -130,7 +130,7 @@
     }
 
     function afterPartnerReply() {
-        // 偷吃警告 / 锁屏警告：独立掷一次骰子，和钱、拼卡互不占用
+        // 锁屏警告：独立掷一次骰子，和钱、拼卡互不占用
         if (window.Tease && typeof window.Tease.maybeWarn === 'function') {
             try { window.Tease.maybeWarn(); } catch (e) { }
         }

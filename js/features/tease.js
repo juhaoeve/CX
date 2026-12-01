@@ -1,5 +1,5 @@
 /**
- * tease.js —— 朝对方头像扔东西 / 擦干净要对方同意 / 偷吃警告·锁屏警告
+ * tease.js —— 朝对方头像扔东西 / 擦干净要对方同意 / 锁屏警告
  *
  * 全部是本地模拟：没有后端，随机数决定对方的心软与拒绝。
  */
@@ -352,19 +352,10 @@
         refresh();
     }
 
-    /* ---------- 警告 ---------- */
+    /* ---------- 警告（只剩锁屏警告） ---------- */
     function maybeWarn() {
         if (Math.random() > CFG.warnChance) return;
-        const isEat = Math.random() < 0.5;
-        const card = isEat ? {
-            title: '偷吃警告',
-            head: 'eat',
-            text: `你是不是又背着我偷吃了？${Math.random() < 0.5 ? '嘴巴还没擦干净。' : '热量我先记下了。'}`,
-            options: [
-                { v: 'plead', label: '求饶', tone: 'yes' },
-                { v: 'ignore', label: '无视', tone: 'no' }
-            ]
-        } : {
+        const card = {
             title: '锁屏警告',
             head: 'lock',
             text: `屏幕亮了。${Math.random() < 0.5 ? '又在偷偷看我消息？' : '睡觉前不许再刷。'}`,
@@ -380,14 +371,11 @@
     }
 
     const HARD_LINES = {
-        eat: ['不吃这套。', '两句好话就想过去？', '把零食交出来再说。', '下次再抓到，一起算。'],
         lock: ['没收手机。', '求饶也没用，锁屏。', '明天再聊，现在放下。', '说了不听，那就我收着。']
     };
 
     function resolveWarn(msg, act) {
-        const card = msg.special.card;
-        const isEat = /偷吃/.test(card.title || '');
-        const kind = isEat ? 'eat' : 'lock';
+        const kind = 'lock';
         if (act === 'plead') {
             msg.special.state = 'plead';
             msg.special.card.result = '你求饶了，等他心软';
@@ -401,14 +389,14 @@
                 refresh();
                 setTimeout(() => {
                     if (soft) {
-                        taSay(cardLine(40) || (isEat ? '这次算了。' : '下次记得锁屏。'));
+                        taSay(cardLine(40) || '下次记得锁屏。');
                         return;
                     }
-                    const pool = HARD_LINES[kind] || HARD_LINES.eat;
+                    const pool = HARD_LINES.lock;
                     taSay(pool[Math.floor(Math.random() * pool.length)]);
                     // 拒绝之后还会追加一个实际要求，让「被拒」看得出来
                     setTimeout(() => {
-                        taSay(isEat ? '东西我先收着，明天再给你。' : '手机放客厅，拍张照给我。');
+                        taSay('手机放客厅，拍张照给我。');
                     }, 1300);
                 }, 800);
             }, 1500 + Math.random() * 1400);
@@ -422,7 +410,7 @@
                     taSay(cardLine(40) || '算了。');
                     return;
                 }
-                taSay(cardLine(40) || (isEat ? '行，那我自己查。' : '那我把屏幕锁了。'));
+                taSay(cardLine(40) || '那我把屏幕锁了。');
                 refresh();
                 // 和查岗一样：生气之后再掷一次，够狠就直接锁屏
                 if (Math.random() < CFG.warnLockChance && window.PatrolMe && typeof window.PatrolMe.lock === 'function') {

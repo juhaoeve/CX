@@ -96,7 +96,7 @@
                 '在跟你聊天啊，还能干嘛 · 刚刚',
                 '在洗头，手上全是泡 · 4 分钟前'
             ],
-            ok: ['就这些，没藏。', '都告诉你了，别多想。', '还要查什么，一次问完。']
+            ok: ['就这些，没藏。', '还要查什么，一次问完。']
         },
         phone: {
             label: '手机',
@@ -107,13 +107,85 @@
                 '屏幕使用时间 4 小时 12 分 · 今天',
                 '后台开着购物软件，购物车里全是零食 · 刚刚'
             ],
-            ok: ['喏，自己看。', '没什么不能看的。', '查完记得还我。']
+            ok: ['喏，自己看。', '没什么不能看的。']
         }
     };
 
     const REFUSE = [
         '不查。', '凭什么给你看。', '这是我的事。', '不查，别问了。'
     ];
+
+    /* ---------- 查岗状态：自定义（长按菜单里的三个按钮编辑） ---------- */
+    function itemsKey() {
+        try { return getStorageKey('patrolItems'); } catch (e) { return 'patrolItems'; }
+    }
+
+    function loadCustom() {
+        try { return JSON.parse(localStorage.getItem(itemsKey()) || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function saveCustom(obj) {
+        try { localStorage.setItem(itemsKey(), JSON.stringify(obj || {})); } catch (e) { }
+    }
+
+    function itemsOf(kind) {
+        const c = loadCustom()[kind];
+        if (Array.isArray(c) && c.length) return c;
+        return (PATROL[kind] && PATROL[kind].items) || [];
+    }
+
+    let editMask = null;
+
+    function closeEditor() {
+        if (editMask && editMask.parentNode) editMask.remove();
+        editMask = null;
+    }
+
+    function openEditor(kind) {
+        const cfg = PATROL[kind];
+        if (!cfg) return;
+        closePatrol();
+        closeEditor();
+        const mask = document.createElement('div');
+        mask.className = 'pe-mask';
+        mask.innerHTML = `
+            <div class="pe-card">
+                <div class="pe-title">编辑「查${esc(cfg.label)}」的状态</div>
+                <div class="pe-sub">一行一条，TA 同意时随机抽一条给你看</div>
+                <textarea class="pe-ta" id="pe-ta" spellcheck="false" placeholder="每行写一条…">${esc(itemsOf(kind).join('\n'))}</textarea>
+                <div class="pe-row">
+                    <button class="pe-btn ghost" data-pe="reset">恢复默认</button>
+                    <button class="pe-btn ghost" data-pe="cancel">取消</button>
+                    <button class="pe-btn main" data-pe="save">保存</button>
+                </div>
+            </div>`;
+        document.body.appendChild(mask);
+        editMask = mask;
+        const ta = mask.querySelector('#pe-ta');
+        mask.addEventListener('click', (e) => {
+            if (e.target === mask) { closeEditor(); return; }
+            const b = e.target.closest('[data-pe]');
+            if (!b) return;
+            const act = b.dataset.pe;
+            if (act === 'cancel') { closeEditor(); return; }
+            if (act === 'reset') {
+                const all = loadCustom();
+                delete all[kind];
+                saveCustom(all);
+                closeEditor();
+                notify('已恢复默认');
+                return;
+            }
+            const lines = String(ta.value || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 40);
+            if (!lines.length) { notify('至少留一条'); return; }
+            const all = loadCustom();
+            all[kind] = lines;
+            saveCustom(all);
+            closeEditor();
+            notify('已保存 · 查' + cfg.label);
+        });
+        setTimeout(() => { try { ta.focus(); } catch (e) { } }, 80);
+    }
 
     let patrolMenu = null;
 
@@ -140,7 +212,28 @@
             closePatrol();
             onPick(b.dataset.kind, b);
         });
+        bindLongPress(m);
         return m;
+    }
+
+    function bindLongPress(menu) {
+        let timer = null;
+        const clearTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
+        menu.querySelectorAll('.patrol-item').forEach((btn) => {
+            const kind = btn.dataset.kind;
+            if (!kind || !PATROL[kind]) return;
+            btn.addEventListener('pointerdown', () => {
+                clearTimer();
+                timer = setTimeout(() => {
+                    timer = null;
+                    btn.classList.add('pe-holding');
+                    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { } }
+                    openEditor(kind);
+                }, 600);
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev =>
+                btn.addEventListener(ev, () => { clearTimer(); btn.classList.remove('pe-holding'); }));
+        });
     }
 
     function openPatrol(anchor) {
@@ -150,7 +243,7 @@
                 <i class="fas ${k === 'loc' ? 'fa-location-dot' : k === 'act' ? 'fa-hourglass-half' : 'fa-mobile-screen'}"></i>
                 <span>查${PATROL[k].label}</span>
             </button>`).join('')}
-            <div class="patrol-menu-tip">TA 可以同意，也可以拒绝</div>`, doPatrol);
+            <div class="patrol-menu-tip">TA 可以同意，也可以拒绝 · 长按可改状态</div>`, doPatrol);
     }
 
     function doPatrol(kind) {
@@ -159,7 +252,7 @@
         const name = partnerName();
         sysText(`你查了「${name}」的岗 · ${cfg.label}`);
         const pass = Math.random() < 0.7;
-        const detail = pick(cfg.items);
+        const detail = pick(itemsOf(kind));
         setTimeout(() => {
             if (pass) {
                 cardFromPartner({
@@ -289,7 +382,7 @@
         }
     ];
 
-    const SELF_CFG = { every: 7 * 60 * 1000, chance: 0.18, cooldown: 15 * 60 * 1000 };
+    const SELF_CFG = { every: 9 * 60 * 1000, chance: 0.10, cooldown: 20 * 60 * 1000 };
 
     function selfStateKey() {
         try { return getStorageKey('taSelfState'); } catch (e) { return 'taSelfState'; }
@@ -305,17 +398,11 @@
         try { localStorage.setItem(selfStateKey(), String(Date.now())); } catch (e) { }
         const st = pick(TA_STATES);
         const line = pick(st.lines);
-        const asCard = Math.random() < 0.25;
-        if (asCard) {
-            cardFromPartner({
-                title: st.cardTitle,
-                text: `「${partnerName()}」${st.sys}`,
-                result: 'TA 说：' + line
-            }, 'pass');
-        } else {
-            sysText(`「${partnerName()}」${st.sys}`);
-            setTimeout(() => taLine(line), rand(900, 2200));
-        }
+        cardFromPartner({
+            title: st.cardTitle,
+            text: line,
+            result: ''
+        }, 'pass');
         return true;
     }
 
@@ -459,7 +546,7 @@
         if (area) area.style.display = 'none';
         swapPage = 0;
         renderCards();
-        sysText('角色翻转已开启：你现在用「' + partnerName() + '」的字卡说话，点右上角「返回」退出');
+
     }
 
     function exitSwap() {
@@ -469,7 +556,7 @@
         if (panel) panel.style.display = '';
         const area = document.querySelector('.input-area');
         if (area) area.style.display = '';
-        sysText('角色翻转结束');
+
     }
 
     function restoreSwap() {

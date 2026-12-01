@@ -132,7 +132,7 @@ if (target.classList.contains('delete-btn')) {
                 if (e.target.matches('.batch-cancel-btn')) {
                     isBatchMode = false; DOMElements.batchBtn.classList.remove('active');
                     DOMElements.batchPreview.style.display = 'none';
-                    const placeholder = "";
+                    const placeholder = "message...";
                     DOMElements.messageInput.placeholder = placeholder.length > 20 ? placeholder.substring(0, 20) + "...": placeholder;
                     batchMessages = [];
                 }

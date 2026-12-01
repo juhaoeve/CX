@@ -442,11 +442,11 @@
             const line = pickOne(agree ? ASK_OK : ASK_NO);
             if (agree) {
                 if (doDel(id)) {
-                    sysText('「' + partnerName() + '」同意了，你把它删了');
+        
                     banner('他同意了', line, true);
                 }
             } else {
-                sysText('「' + partnerName() + '」不同意，东西还留着');
+    
                 banner('他不同意', line, false);
             }
             setTimeout(() => taSay(line), 600 + Math.random() * 700);
@@ -458,11 +458,9 @@
         const id = delId;
         closeDel();
         if (!doDel(id)) return;
-        sysText('你没问他，直接把它删了');
         if (Math.random() >= CFG.findOutChance) return;
         const line = pickOne(HURT);
         setTimeout(() => {
-            sysText('「' + partnerName() + '」好像发现少了一个东西');
             banner('他发现少了一个', line, false);
             setTimeout(() => taSay(line), 900 + Math.random() * 1200);
         }, 2200 + Math.random() * 4500);

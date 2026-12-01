@@ -114,7 +114,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             if (backup.settings) Object.assign(settings, backup.settings);
                             if (typeof updateUI === 'function') updateUI();
                             if (typeof throttledSaveData === 'function') throttledSaveData();
-                            showNotification('已自动恢复本地临时备份内容', 'warning', 3500);
+                            console.info('[visibilitychange] 已静默恢复本地临时备份内容');
                         } catch (restoreErr) {
                             console.warn('[visibilitychange] 自动恢复失败，保留当前页面内容:', restoreErr);
                         }

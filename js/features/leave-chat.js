@@ -134,7 +134,7 @@
         st.taAwayAt = 0;
         saveState(st);
         setPartnerStatus('在线', false);
-        sysText('「' + partnerName() + '」又回到聊天了');
+
         setTimeout(() => {
             let line = '';
             try {

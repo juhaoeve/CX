@@ -178,7 +178,56 @@
             if (!b) return;
             openItem(b.dataset.goods);
         });
+        bindOrderHold(screen.querySelector('#sh-orders'));
         return screen;
+    }
+
+    /* 最近买的：长按删除 */
+    let orderHoldTimer = null;
+    let orderHoldFired = false;
+
+    function bindOrderHold(host) {
+        if (!host || host.dataset.holdBound === '1') return;
+        host.dataset.holdBound = '1';
+
+        const clearHold = () => {
+            if (orderHoldTimer) { clearTimeout(orderHoldTimer); orderHoldTimer = null; }
+            const on = host.querySelector('.sh-order-row.holding');
+            if (on) on.classList.remove('holding');
+        };
+
+        host.addEventListener('pointerdown', (e) => {
+            const row = e.target.closest('.sh-order-row');
+            if (!row) return;
+            orderHoldFired = false;
+            clearHold();
+            row.classList.add('holding');
+            orderHoldTimer = setTimeout(() => {
+                orderHoldTimer = null;
+                orderHoldFired = true;
+                row.classList.remove('holding');
+                delOrder(Number(row.dataset.idx));
+            }, 620);
+        });
+        ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach((ev) => {
+            host.addEventListener(ev, clearHold);
+        });
+        host.addEventListener('click', (e) => {
+            if (!orderHoldFired) return;
+            orderHoldFired = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+    }
+
+    function delOrder(idx) {
+        load();
+        if (!S.orders || !S.orders[idx]) return;
+        const name = S.orders[idx].name;
+        S.orders.splice(idx, 1);
+        save();
+        render();
+        toast('删掉了 · ' + name);
     }
 
     function render() {
@@ -202,8 +251,8 @@
         if (orders) {
             const list = (S.orders || []).slice(0, 3);
             orders.innerHTML = list.length ? `
-                <div class="sh-orders-head">最近买的</div>
-                ${list.map(o => `<div class="sh-order-row">
+                <div class="sh-orders-head">最近买的<em>长按可以删</em></div>
+                ${list.map((o, i) => `<div class="sh-order-row" data-idx="${i}">
                     <b>${o.name}</b>
                     <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : o.pay === 'gift' ? '送他的' : o.pay === 'fromTa' ? '他送的' : '亲密付'}</span>
                     <em>${money(o.price)}</em>
