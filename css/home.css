@@ -6108,3 +6108,39 @@ body.role-swap #swap-btn {
 #wallet-sheet .rs-hint {
     margin-top: 10px;
 }
+
+/* ===== v1211z：收支标签更好找、更好点 ===== */
+.tc-tags-btn {
+    padding: 5px 12px;
+    font-size: 11px;
+}
+
+#tc-tags .tc-tag-x {
+    min-width: 22px;
+    min-height: 22px;
+    margin: -6px -8px -6px -2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 9px;
+}
+
+.wx-tag-entry {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    margin: 8px 0 2px;
+    padding: 7px 0;
+    border: 1px dashed #e4d8c4;
+    border-radius: 11px;
+    background: #fdf8f0;
+    color: #9b8062;
+    font-size: 11px;
+    letter-spacing: .5px;
+    font-family: inherit;
+}
+
+.wx-tag-entry i { font-size: 9px; }

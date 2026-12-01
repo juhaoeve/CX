@@ -158,6 +158,7 @@
                         <div class="wx-bal-num" id="wx-bal-ta">¥0.00</div>
                     </div>
                 </div>
+                <button class="wx-tag-entry" id="wx-tag-entry"><i class="fas fa-tags"></i> 他的收支标签</button>
 
                 <div class="wx-grid" id="wx-grid">
                     <button class="wx-tile active" data-kind="transfer"><i class="fas fa-yen-sign"></i><span>转账</span></button>

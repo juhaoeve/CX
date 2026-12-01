@@ -224,7 +224,7 @@
 
                 <div class="tc-flow-head">
                     <span>最近收支</span>
-                    <button class="tc-tags-btn" id="tc-tags-btn"><i class="fas fa-tags"></i> 标签</button>
+                    <button class="tc-tags-btn" id="tc-tags-btn"><i class="fas fa-tags"></i> 收支标签</button>
                 </div>
                 <div class="tc-flow" id="tc-flow"></div>
                 <div class="tc-tip">卡里的钱会自己动，只记标签不记细目 · 点余额右边的小笔可以自己改</div>
@@ -247,11 +247,11 @@
                     <div class="tc-edit-title">收支标签</div>
                     <div class="tc-edit-sub">他自己的收支就从这些标签里出</div>
                     <div class="tc-tag-sec">
-                        <div class="tc-tag-head"><i class="fas fa-arrow-down"></i> 收入</div>
+                        <div class="tc-tag-head"><i class="fas fa-arrow-up"></i> 收入</div>
                         <div class="tc-tag-list" id="tc-tag-in"></div>
                     </div>
                     <div class="tc-tag-sec">
-                        <div class="tc-tag-head"><i class="fas fa-arrow-up"></i> 支出</div>
+                        <div class="tc-tag-head"><i class="fas fa-arrow-down"></i> 支出</div>
                         <div class="tc-tag-list" id="tc-tag-out"></div>
                     </div>
                     <div class="tc-tag-add">
@@ -419,13 +419,14 @@
         if (panel) panel.classList.add('tc-hidden');
     }
 
-    /* 点钱包里的「对方 的余额」卡就翻出来 */
+    /* 点钱包里的「对方 的余额」卡就翻出来；点「收支标签」入口直接翻到标签面板 */
     document.addEventListener('click', (e) => {
-        const t = e.target.closest('#wx-bal-card-ta');
+        const t = e.target.closest('#wx-bal-card-ta, #wx-tag-entry');
         if (!t) return;
         e.preventDefault();
         e.stopPropagation();
         open();
+        if (t.id === 'wx-tag-entry') setTimeout(() => { openTags(); }, 60);
     }, true);
 
     function boot() {
@@ -442,6 +443,7 @@
     window.TaCard = {
         open,
         close,
+        openTags: () => { open(); openTags(); },
         roll: () => rollOnce(true),
         setBalance: (v) => { setBal(Number(v) || 0); if (panel && !panel.classList.contains('tc-hidden')) render(); },
         addTag,
