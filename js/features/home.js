@@ -27,7 +27,8 @@
         { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', page: 2, action: () => triggerLegacy('fortune-lenormand-function') },
         { key: 'favorites', icon: 'fa-bookmark', label: '收藏', page: 2, action: () => openFavorites() },
         { key: 'ledger', icon: 'fa-wallet', label: '记账', page: 2, action: () => openTool('openLedger') },
-        { key: 'period', icon: 'fa-droplet', label: '经期', page: 2, action: () => openTool('openPeriod') }
+        { key: 'period', icon: 'fa-droplet', label: '经期', page: 2, action: () => openTool('openPeriod') },
+        { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', page: 2, action: () => openSurvey() }
     ];
 
     const QUOTES = [
@@ -388,14 +389,15 @@
                     </button>
                 </div>
 
-                <div class="hs-duo" id="hs-duo">
-                    <button class="hs-square" id="hs-steps-widget" title="看看今天走了多少步">
-                        <span class="hs-sq-top"><i class="fas fa-shoe-prints"></i><em>今日步数</em></span>
-                        <span class="hs-sq-big"><b data-ht="steps-ta">0</b><i>步</i></span>
-                        <span class="hs-sq-sub"><span data-ht="steps-me">我 0</span><i class="fas fa-chevron-right"></i></span>
-                    </button>
-                    <!-- 对方状态的小方块由 work-view.js 插进来 -->
-                </div>
+                <button class="hs-widget hs-steps" id="hs-steps-widget" title="看看今天走了多少步">
+                    <span class="hs-w-ic"><i class="fas fa-shoe-prints"></i></span>
+                    <span class="hs-w-main">
+                        <span class="hs-w-title">今日步数</span>
+                        <span class="hs-w-big"><b data-ht="steps-ta">0</b><span>步</span></span>
+                    </span>
+                    <span class="hs-w-side"><em data-ht="steps-me">我 0</em><i class="fas fa-chevron-right"></i></span>
+                </button>
+                <div id="hs-work-slot"></div>
 
                 <div class="hs-pager" id="hs-pager">
                     <div class="hs-track" id="hs-track">
@@ -445,6 +447,14 @@
             window.Shop.open();
         } else {
             showNotification('商城还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openSurvey() {
+        if (window.Survey && typeof window.Survey.open === 'function') {
+            window.Survey.open();
+        } else {
+            showNotification('问卷还没加载好', 'warning', 2200);
         }
     }
 

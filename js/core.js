@@ -1126,6 +1126,24 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
                         ? `<div class="act-card-btns">${_opts.map(o => `<button class="act-card-btn ${o.tone || ''}" data-card-act="${_cEsc(o.v)}" data-card-id="${_cEsc(String(msg.id))}">${_cEsc(o.label)}</button>`).join('')}</div>`
                         : `<div class="act-card-wait">等待对方回应…</div>`))}
         </div>`;
+    } else if (msg.special && msg.special.survey) {
+        const _sv = msg.special.survey;
+        const _sEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const _svDone = msg.special.state && msg.special.state !== 'pending';
+        const _ans = Array.isArray(_sv.answers) ? _sv.answers : null;
+        const _qs = Array.isArray(_sv.qs) ? _sv.qs : [];
+        const _qHTML = _qs.map((item, i) => {
+            const pick = _ans ? _ans[i] : -1;
+            const opts = (item.opts || []).map((o, j) =>
+                `<span class="sv-opt${pick === j ? ' is-on' : ''}">${String.fromCharCode(65 + j)} ${_sEsc(o)}</span>`).join('');
+            return `<div class="sv-q"><div class="sv-qt"><i class="sv-n">${i + 1}</i>${_sEsc(item.q)}</div><div class="sv-opts">${opts}</div></div>`;
+        }).join('');
+        messageHTML = `<div class="act-card act-survey${_svDone ? ' act-card-done' : ''}">
+            <div class="act-card-head"><i class="fas fa-clipboard-list"></i>问卷 · ${_sEsc(_sv.title || '')}</div>
+            <div class="sv-qs">${_qHTML}</div>
+            ${(!_svDone && _sv.to === 'me') ? `<button class="act-card-btn sv-fill" data-sv-fill="${_sEsc(String(msg.id))}">填写问卷</button>` : ''}
+            ${(_svDone && _sv.result) ? `<div class="act-card-res">${_sEsc(_sv.result)}</div>` : ''}
+        </div>`;
     } else if (msg.replyTo) {
         const repliedText = msg.replyTo.text || (msg.replyTo.image ? '🖼 图片' : '[消息]');
         const repliedSender = msg.replyTo.sender === 'user' ? (settings.myName || '我') : (settings.partnerName || '对方');
@@ -1147,7 +1165,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-pay`;
     } else if (_gift) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-gift`;
-    } else if (msg.special && msg.special.card) {
+    } else if (msg.special && (msg.special.card || msg.special.survey)) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-card`;
     } else if (isImageOnly) {
         messageDiv.className = `message message-${msg.sender === 'user' ? 'sent' : 'received'} message-image-bubble-none`;

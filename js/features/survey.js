@@ -1,0 +1,355 @@
+/* 调查问卷：自己做问卷库，发给他做；他也有概率发问卷给我 */
+(function () {
+    'use strict';
+
+    var CFG = {
+        bootChance: 0.18,       // 进站后他会不会发问卷
+        bootDelay: [40000, 90000],
+        tickMs: 25 * 60 * 1000, // 之后每 25 分钟掷一次
+        tickChance: 0.07,
+        cooldown: 110 * 60 * 1000
+    };
+
+    var DEFAULT_LIB = [
+        {
+            id: 's1',
+            title: '日常小调查',
+            qs: [
+                { q: '今天心情怎么样？', opts: ['很好', '还行', '有点累', '不太好'] },
+                { q: '最近睡得够吗？', opts: ['够', '不够', '看情况'] },
+                { q: '有没有想我？', opts: ['想了', '还好', '没想'] }
+            ]
+        },
+        {
+            id: 's2',
+            title: '恋爱问卷',
+            qs: [
+                { q: '你最喜欢我哪一点？', opts: ['笑起来', '脾气', '待在我身边', '说不上来'] },
+                { q: '吵架之后你一般？', opts: ['先低头', '等我说', '一起冷静', '装作没事'] },
+                { q: '最想和我一起做什么？', opts: ['去旅行', '在家躺着', '吃饭', '什么都不做'] }
+            ]
+        }
+    ];
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function key() {
+        try { return getStorageKey('surveyLib'); } catch (e) { return 'surveyLib'; }
+    }
+
+    function loadLib() {
+        var list = null;
+        try { list = JSON.parse(localStorage.getItem(key()) || 'null'); } catch (e) { }
+        if (!Array.isArray(list) || !list.length) return JSON.parse(JSON.stringify(DEFAULT_LIB));
+        return list;
+    }
+
+    function saveLib(list) {
+        try { localStorage.setItem(key(), JSON.stringify(list)); } catch (e) { }
+    }
+
+    function partnerName() {
+        try {
+            if (typeof settings !== 'undefined' && settings.partnerName) return settings.partnerName;
+        } catch (e) { }
+        return '对方';
+    }
+
+    function notify(t) {
+        try {
+            if (typeof showNotification === 'function') showNotification(t, 'info', 2200);
+            else if (window.showNotification) window.showNotification(t, 'info', 2200);
+        } catch (e) { }
+    }
+
+    function rand(a, b) { return a + Math.random() * (b - a); }
+
+    function refresh() {
+        try { if (typeof renderMessages === 'function') renderMessages(true); } catch (e) { }
+        try { if (typeof saveData === 'function') saveData(); } catch (e) { }
+    }
+
+    function findMsg(id) {
+        try {
+            return (messages || []).filter(function (m) { return String(m.id) === String(id); })[0] || null;
+        } catch (e) { return null; }
+    }
+
+    /* ================= 问卷库面板 ================= */
+    var mask = null;
+
+    function close() {
+        if (mask && mask.parentNode) mask.remove();
+        mask = null;
+    }
+
+    function itemHTML(it) {
+        var n = (it.qs || []).length;
+        return '<div class="sv-item" data-id="' + esc(it.id) + '">' +
+            '<div class="sv-item-main"><b>' + esc(it.title) + '</b><em>' + n + ' 题</em></div>' +
+            '<div class="sv-item-acts">' +
+            '<button class="sv-mini" data-sv-send="' + esc(it.id) + '">发给他</button>' +
+            '<button class="sv-mini ghost" data-sv-edit="' + esc(it.id) + '">编辑</button>' +
+            '</div></div>';
+    }
+
+    function open() {
+        close();
+        var lib = loadLib();
+        mask = document.createElement('div');
+        mask.className = 'sv-mask';
+        mask.innerHTML =
+            '<div class="sv-card">' +
+            '<div class="sv-head"><span class="sv-title">问卷库</span>' +
+            '<button class="tools-sheet-close" data-sv="close"><i class="fas fa-times"></i></button></div>' +
+            '<div class="sv-sub">点「发给他」把问卷发过去，他会自己填完</div>' +
+            '<div class="sv-list">' + lib.map(itemHTML).join('') + '</div>' +
+            '<button class="sv-add" data-sv="new"><i class="fas fa-plus"></i> 新建问卷</button>' +
+            '</div>';
+        document.body.appendChild(mask);
+
+        mask.addEventListener('click', function (e) {
+            if (e.target === mask) { close(); return; }
+            var b = e.target.closest('[data-sv]');
+            if (b) {
+                var act = b.dataset.sv;
+                if (act === 'close') { close(); return; }
+                if (act === 'new') { openEditor(null); return; }
+            }
+            var send = e.target.closest('[data-sv-send]');
+            if (send) { sendToTa(send.dataset.svSend); return; }
+            var edit = e.target.closest('[data-sv-edit]');
+            if (edit) { openEditor(edit.dataset.svEdit); return; }
+        });
+    }
+
+    /* ================= 编辑问卷 ================= */
+    var editMask = null;
+
+    function closeEditor() {
+        if (editMask && editMask.parentNode) editMask.remove();
+        editMask = null;
+    }
+
+    function openEditor(id) {
+        closeEditor();
+        var lib = loadLib();
+        var it = id ? lib.filter(function (x) { return x.id === id; })[0] : null;
+        var body = it ? it.qs.map(function (q) {
+            return q.q + '｜' + (q.opts || []).join('｜');
+        }).join('\n') : '';
+
+        editMask = document.createElement('div');
+        editMask.className = 'sv-mask';
+        editMask.innerHTML =
+            '<div class="sv-card">' +
+            '<div class="sv-head"><span class="sv-title">' + (it ? '编辑问卷' : '新建问卷') + '</span>' +
+            '<button class="tools-sheet-close" data-sve="close"><i class="fas fa-times"></i></button></div>' +
+            '<input class="sv-input" id="sv-title-in" placeholder="问卷标题" value="' + esc(it ? it.title : '') + '">' +
+            '<div class="sv-sub">一行一题，用竖线分隔选项：题目｜选项1｜选项2</div>' +
+            '<textarea class="sv-ta" id="sv-body-in" spellcheck="false" placeholder="今天心情怎么样？｜很好｜还行｜有点累">' + esc(body) + '</textarea>' +
+            '<div class="sv-row">' +
+            '<button class="pe-btn ghost" data-sve="cancel">取消</button>' +
+            '<button class="pe-btn main" data-sve="save">保存</button>' +
+            '</div></div>';
+        document.body.appendChild(editMask);
+
+        editMask.addEventListener('click', function (e) {
+            if (e.target === editMask) { closeEditor(); return; }
+            var b = e.target.closest('[data-sve]');
+            if (!b) return;
+            var act = b.dataset.sve;
+            if (act === 'close' || act === 'cancel') { closeEditor(); return; }
+            var title = String(editMask.querySelector('#sv-title-in').value || '').trim() || '未命名问卷';
+            var lines = String(editMask.querySelector('#sv-body-in').value || '').split('\n');
+            var qs = [];
+            lines.forEach(function (line) {
+                var parts = String(line).split(/[｜|]/).map(function (s) { return s.trim(); }).filter(Boolean);
+                if (parts.length < 2) return;
+                var q = parts.shift();
+                qs.push({ q: q, opts: parts.slice(0, 5) });
+            });
+            if (!qs.length) { notify('至少写一题，选项用竖线分隔'); return; }
+            var all = loadLib();
+            if (it) {
+                it.title = title; it.qs = qs;
+            } else {
+                all.push({ id: 's' + Date.now(), title: title, qs: qs });
+            }
+            saveLib(all);
+            closeEditor();
+            open();
+            notify('问卷已保存');
+        });
+    }
+
+    /* ================= 发试卷（我 → 他） ================= */
+    function sendToTa(id) {
+        var it = loadLib().filter(function (x) { return x.id === id; })[0];
+        if (!it) return;
+        close();
+        var msg = {
+            id: Date.now() + Math.random(),
+            sender: 'user',
+            text: '',
+            timestamp: new Date(),
+            status: 'sent',
+            type: 'normal',
+            favorited: false,
+            note: null,
+            special: {
+                state: 'pending',
+                survey: {
+                    title: it.title,
+                    qs: JSON.parse(JSON.stringify(it.qs)),
+                    to: 'ta',
+                    answers: null,
+                    result: ''
+                }
+            }
+        };
+        addMsg(msg);
+        notify('问卷已发给他，去聊天里看');
+        setTimeout(function () {
+            var m = findMsg(msg.id);
+            if (!m || !m.special || m.special.state !== 'pending') return;
+            var ans = m.special.survey.qs.map(function (q) { return Math.floor(Math.random() * (q.opts || []).length); });
+            m.special.state = 'done';
+            m.special.survey.answers = ans;
+            m.special.survey.result = '「' + partnerName() + '」做完了 · 共 ' + ans.length + ' 题';
+            refresh();
+        }, rand(4000, 11000));
+    }
+
+    /* ================= 他发问卷给我 ================= */
+    function taSend() {
+        var lib = loadLib();
+        if (!lib.length) return;
+        var it = lib[Math.floor(Math.random() * lib.length)];
+        var msg = {
+            id: Date.now() + Math.random(),
+            sender: partnerName(),
+            text: '',
+            timestamp: new Date(),
+            status: 'received',
+            type: 'normal',
+            special: {
+                state: 'pending',
+                survey: {
+                    title: it.title,
+                    qs: JSON.parse(JSON.stringify(it.qs)),
+                    to: 'me',
+                    answers: null,
+                    result: ''
+                }
+            }
+        };
+        addMsg(msg);
+        var s = Number(localStorage.getItem(key() + '_at')) || 0;
+        try { localStorage.setItem(key() + '_at', String(Date.now())); } catch (e) { }
+        return msg;
+    }
+
+    function addMsg(msg) {
+        try {
+            if (typeof addMessage === 'function') addMessage(msg);
+            else if (typeof window.addMessage === 'function') window.addMessage(msg);
+        } catch (e) { }
+    }
+
+    /* ================= 填写（我答） ================= */
+    var fillMask = null;
+
+    function closeFill() {
+        if (fillMask && fillMask.parentNode) fillMask.remove();
+        fillMask = null;
+    }
+
+    function openFill(msgId) {
+        var m = findMsg(msgId);
+        if (!m || !m.special || !m.special.survey) return;
+        if (m.special.state !== 'pending') { notify('这份问卷已经填过了'); return; }
+        closeFill();
+        var sv = m.special.survey;
+        var qHTML = sv.qs.map(function (q, i) {
+            var opts = (q.opts || []).map(function (o, j) {
+                return '<label class="sv-radio"><input type="radio" name="svq' + i + '" value="' + j + '"><span>' +
+                    String.fromCharCode(65 + j) + ' ' + esc(o) + '</span></label>';
+            }).join('');
+            return '<div class="sv-fq"><div class="sv-qt"><i class="sv-n">' + (i + 1) + '</i>' + esc(q.q) + '</div>' +
+                '<div class="sv-radios">' + opts + '</div></div>';
+        }).join('');
+
+        fillMask = document.createElement('div');
+        fillMask.className = 'sv-mask';
+        fillMask.innerHTML =
+            '<div class="sv-card">' +
+            '<div class="sv-head"><span class="sv-title">问卷 · ' + esc(sv.title) + '</span>' +
+            '<button class="tools-sheet-close" data-svf="close"><i class="fas fa-times"></i></button></div>' +
+            '<div class="sv-sub">「' + esc(partnerName()) + '」发来的，选完提交</div>' +
+            '<div class="sv-fill-body">' + qHTML + '</div>' +
+            '<div class="sv-row">' +
+            '<button class="pe-btn ghost" data-svf="cancel">取消</button>' +
+            '<button class="pe-btn main" data-svf="submit">提交</button>' +
+            '</div></div>';
+        document.body.appendChild(fillMask);
+
+        fillMask.addEventListener('click', function (e) {
+            if (e.target === fillMask) { closeFill(); return; }
+            var b = e.target.closest('[data-svf]');
+            if (!b) return;
+            var act = b.dataset.svf;
+            if (act === 'close' || act === 'cancel') { closeFill(); return; }
+            var ans = [];
+            for (var i = 0; i < sv.qs.length; i++) {
+                var picked = fillMask.querySelector('input[name="svq' + i + '"]:checked');
+                if (!picked) { notify('第 ' + (i + 1) + ' 题还没选'); return; }
+                ans.push(Number(picked.value));
+            }
+            m.special.state = 'done';
+            sv.answers = ans;
+            sv.result = '你填完了这 ' + ans.length + ' 题';
+            refresh();
+            closeFill();
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-sv-fill]') : null;
+        if (!b) return;
+        e.preventDefault();
+        openFill(b.dataset.svFill);
+    }, true);
+
+    /* ================= 启动 ================= */
+    function boot() {
+        setTimeout(function () {
+            var at = Number(localStorage.getItem(key() + '_at')) || 0;
+            if (Date.now() - at < CFG.cooldown) return;
+            if (Math.random() < CFG.bootChance) {
+                setTimeout(function () {
+                    if (Math.random() < CFG.bootChance) taSend();
+                }, rand(CFG.bootDelay[0], CFG.bootDelay[1]));
+            }
+        }, 6000);
+
+        setInterval(function () {
+            var at = Number(localStorage.getItem(key() + '_at')) || 0;
+            if (Date.now() - at < CFG.cooldown) return;
+            if (Math.random() > CFG.tickChance) return;
+            taSend();
+        }, CFG.tickMs);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+
+    window.Survey = { open: open, taSend: taSend, openFill: openFill, lib: loadLib, cfg: CFG };
+})();

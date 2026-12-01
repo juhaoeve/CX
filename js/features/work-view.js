@@ -166,20 +166,19 @@
 
     function build() {
         if (document.getElementById('hs-work-btn')) return true;
-        const duo = document.getElementById('hs-duo');
-        const care = document.getElementById('hs-care-widget');
-        if (!duo && !care) return false;
+        const slot = document.getElementById('hs-work-slot');
+        if (!slot) return false;
 
         widget = document.createElement('button');
-        widget.className = 'hs-square';
+        widget.className = 'hs-work-btn';
         widget.id = 'hs-work-btn';
         widget.title = '看对方的作息分布';
         widget.innerHTML = `
-            <span class="hs-sq-top"><i class="fas fa-briefcase"></i><em>对方状态</em></span>
-            <span class="hs-sq-big"><b id="hs-work-hours">0</b><i>h</i></span>
-            <span class="hs-sq-sub"><span id="hs-work-sub">今天 · 工作</span><i class="fas fa-chevron-right"></i></span>`;
-        if (duo) duo.appendChild(widget);
-        else care.insertAdjacentElement('afterend', widget);
+            <i class="fas fa-briefcase"></i>
+            <span id="hs-work-sub">今天 · 工作</span>
+            <em><b id="hs-work-hours">0</b> h</em>
+            <i class="fas fa-chevron-right"></i>`;
+        slot.appendChild(widget);
         widget.addEventListener('click', open);
         return true;
     }
