@@ -164,6 +164,7 @@
                     <button class="wx-tile" data-kind="redpacket"><i class="fas fa-gift"></i><span>红包</span></button>
                     <button class="wx-tile" data-kind="pocket"><i class="fas fa-hand-holding-dollar"></i><span>零花钱</span></button>
                     <button class="wx-tile" data-kind="stash"><i class="fas fa-socks"></i><span>私房钱</span></button>
+                    <button class="wx-tile" data-kind="intimate"><i class="fas fa-hand-holding-heart"></i><span>亲密付</span></button>
                 </div>
 
                 <div class="wx-pane" id="wx-pane-pay">
@@ -207,6 +208,8 @@
                         <button class="wx-stash-btn keep" id="wx-stash-keep">默认</button>
                     </div>
                 </div>
+
+                <div class="wx-pane" id="wx-pane-intimate" style="display:none;"></div>
 
                 <div class="rs-hint">只在这台设备的浏览器里记账，不涉及真实付款</div>
             </div>`;
@@ -266,6 +269,13 @@
         if (pay) pay.style.display = (k === 'transfer' || k === 'redpacket') ? 'block' : 'none';
         if (pocket) pocket.style.display = k === 'pocket' ? 'block' : 'none';
         if (stash) stash.style.display = k === 'stash' ? 'block' : 'none';
+        const im = document.getElementById('wx-pane-intimate');
+        if (im) {
+            im.style.display = k === 'intimate' ? 'block' : 'none';
+            if (k === 'intimate' && window.Intimate && typeof window.Intimate.mount === 'function') {
+                window.Intimate.mount(im);
+            }
+        }
         const memo = document.getElementById('wx-memo');
         if (memo) memo.placeholder = k === 'redpacket' ? '恭喜发财，大吉大利' : '附一句话（可不填）';
         const sendBtn = document.getElementById('wx-send');
@@ -536,6 +546,23 @@
             return real;
         },
         get balance() { return Object.assign({}, getBal()); },
+        /* 外部模块调余额：who = 'me' | 'ta' */
+        adjust(who, delta) {
+            const b = getBal();
+            const k = who === 'me' ? 'me' : 'ta';
+            b[k] = Math.max(0, round2(b[k] + Number(delta || 0)));
+            saveBal();
+            return b[k];
+        },
+        setBalance(who, value) {
+            const b = getBal();
+            const k = who === 'me' ? 'me' : 'ta';
+            b[k] = Math.max(0, round2(value));
+            saveBal();
+            return b[k];
+        },
+        money,
+        notifyBal: renderBal,
         resetForSession() { bal = null; }
     };
 

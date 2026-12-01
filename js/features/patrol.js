@@ -219,6 +219,20 @@
             ok: ['这就睡。', '好，晚安。', '听你的，睡了。'],
             refuseTitle: '睡觉提醒 · 被拒绝',
             refuse: ['还早，再玩一会儿。', '我睡不着。', '你先睡，我再等等。']
+        },
+        meal: {
+            label: '吃饭',
+            accept: 0.78,
+            cardTitle: '吃饭提醒 · 已接受',
+            items: [
+                '在吃了，外卖刚到 · 刚刚',
+                '正往食堂走 · 2 分钟前',
+                '已经点好了，等着上 · 刚刚',
+                '在吃，你先吃你的 · 1 分钟前'
+            ],
+            ok: ['这就去吃。', '点了，你别等我。', '知道啦，马上吃。'],
+            refuseTitle: '吃饭提醒 · 被拒绝',
+            refuse: ['还不饿。', '等会儿再吃。', '手头这点事弄完就吃。']
         }
     };
 
@@ -227,6 +241,7 @@
             <div class="patrol-menu-title">提醒「${esc(partnerName())}」</div>
             <button class="patrol-item" data-kind="wake"><i class="fas fa-sun"></i><span>提醒起床</span></button>
             <button class="patrol-item" data-kind="sleep"><i class="fas fa-moon"></i><span>提醒睡觉</span></button>
+            <button class="patrol-item" data-kind="meal"><i class="fas fa-bowl-rice"></i><span>提醒吃饭</span></button>
             <div class="patrol-menu-tip">TA 可以同意，也可以拒绝</div>`, doSleep);
     }
 
@@ -252,6 +267,61 @@
                 }, 'refused');
             }
         }, rand(1800, 3600));
+    }
+
+    /* ---------- 对方自己报状态：醒了 / 困了 / 在吃饭 / 不想起 ---------- */
+    const TA_STATES = [
+        {
+            key: 'wake', sys: '醒了', cardTitle: 'TA · 醒了',
+            lines: ['醒了。', '起来了，早。', '一觉睡到自然醒。', '睁眼第一件事是看你有没有找我。']
+        },
+        {
+            key: 'lazy', sys: '不想起床', cardTitle: 'TA · 不想起床',
+            lines: ['不想起……再躺五分钟。', '被子太舒服了，人不想动。', '今天能不能不起床。', '闹钟响了三次，我还在这儿。']
+        },
+        {
+            key: 'sleepy', sys: '困了', cardTitle: 'TA · 困了',
+            lines: ['困了，先睡了。', '眼睛快睁不开了。', '我先躺了，明天找你。', '好困，先睡一步。']
+        },
+        {
+            key: 'eat', sys: '在吃饭', cardTitle: 'TA · 在吃饭',
+            lines: ['在吃饭。', '饭到了，先吃。', '正吃着，等会儿回你。', '刚坐下，一口热的。']
+        }
+    ];
+
+    const SELF_CFG = { every: 7 * 60 * 1000, chance: 0.18, cooldown: 15 * 60 * 1000 };
+
+    function selfStateKey() {
+        try { return getStorageKey('taSelfState'); } catch (e) { return 'taSelfState'; }
+    }
+
+    function taSelfState(force) {
+        let last = 0;
+        try { last = Number(localStorage.getItem(selfStateKey()) || 0); } catch (e) { }
+        if (!force) {
+            if (Date.now() - last < SELF_CFG.cooldown) return false;
+            if (Math.random() > SELF_CFG.chance) return false;
+        }
+        try { localStorage.setItem(selfStateKey(), String(Date.now())); } catch (e) { }
+        const st = pick(TA_STATES);
+        const line = pick(st.lines);
+        const asCard = Math.random() < 0.25;
+        if (asCard) {
+            cardFromPartner({
+                title: st.cardTitle,
+                text: `「${partnerName()}」${st.sys}`,
+                result: 'TA 说：' + line
+            }, 'pass');
+        } else {
+            sysText(`「${partnerName()}」${st.sys}`);
+            setTimeout(() => taLine(line), rand(900, 2200));
+        }
+        return true;
+    }
+
+    function bootSelfState() {
+        setTimeout(() => { taSelfState(true); }, rand(45000, 90000));
+        setInterval(() => { taSelfState(false); }, SELF_CFG.every);
     }
 
     /* ================= 角色翻转 ================= */
@@ -499,6 +569,7 @@
 
     function boot() {
         if (mount()) { restoreSwap(); }
+        bootSelfState();
         let tries = 0;
         const timer = setInterval(() => {
             tries++;
@@ -522,5 +593,5 @@
         boot();
     }
 
-    window.Patrol = { openPatrol, doPatrol, openSleep, doSleep, enterSwap, exitSwap };
+    window.Patrol = { openPatrol, doPatrol, openSleep, doSleep, enterSwap, exitSwap, selfState: taSelfState };
 })();

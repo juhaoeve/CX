@@ -415,8 +415,8 @@
         // 同一条动态短时间只排一次
         if (!window.__mmReplyTimers) window.__mmReplyTimers = {};
         if (window.__mmReplyTimers[momentId]) return;
-        if (Math.random() > 0.8) return;
-        const delay = 3500 + Math.random() * 9000;
+        if (Math.random() > 0.55) return;
+        const delay = 45000 + Math.random() * 135000;
         window.__mmReplyTimers[momentId] = true;
         setTimeout(() => {
             delete window.__mmReplyTimers[momentId];

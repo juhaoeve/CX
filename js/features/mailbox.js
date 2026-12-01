@@ -1,0 +1,520 @@
+/**
+ * mailbox.js —— 邮箱
+ *
+ * 几个邮箱盒子：我的、对方（梦角）的、梦角二的，还能自己再加。
+ * 盒子里是对方寄来的邮件，和用亲密付买东西后寄出的账单。
+ * 邮件可以回，对方回不回看概率。
+ */
+(function () {
+    'use strict';
+
+    const CFG = {
+        bootChance: 0.10,
+        bootDelay: 60000,
+        tickMs: 4 * 60 * 1000,
+        tickChance: 0.18,
+        cooldown: 12 * 60 * 1000,
+        replyBackChance: 0.45,
+        maxMails: 60
+    };
+
+    const SUBJECTS = [
+        '今天想你了', '你睡了吗', '刚看到一只很像你的猫', '周末有空吗',
+        '工资到了', '有点事想跟你说', '路过你楼下', '明天见一面吧',
+        '刚给你买了东西', '别老熬夜', '窗外的雨好大', '没什么事，就是想写信'
+    ];
+
+    const OPENINGS = [
+        '见字如面。', '想跟你说说话，就写了这封。', '不知道你现在在干嘛。', '刚忙完，坐下来写两句。'
+    ];
+
+    const CLOSINGS = [
+        '不用急着回。', '看到就回我一句。', '早点睡。', '等你。'
+    ];
+
+    let S = null;
+    let screen = null;
+    let view = 'list';
+    let activeBox = null;
+    let openMailId = null;
+
+    function storeKey() {
+        try { return getStorageKey('mailbox'); } catch (e) { return 'mailbox'; }
+    }
+
+    function partnerName() {
+        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
+    }
+
+    function myName() {
+        try { return (typeof settings !== 'undefined' && settings.myName) || '我'; } catch (e) { return '我'; }
+    }
+
+    function secondTaName() {
+        return '梦角二';
+    }
+
+    function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+    function uid(p) { return (p || 'm') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+
+    function slug(name) {
+        const s = String(name).replace(/[^\w]/g, '');
+        if (!s) return 'box' + Math.floor(100 + Math.random() * 899);
+        return s.toLowerCase().slice(0, 10);
+    }
+
+    function fresh() {
+        return {
+            boxes: [
+                { id: 'me', owner: 'me', name: '我的邮箱', addr: 'me@chuanxun.mail' },
+                { id: 'ta1', owner: 'ta', name: partnerName() + '的邮箱', addr: 'mengjiao@chuanxun.mail' },
+                { id: 'ta2', owner: 'ta', name: secondTaName() + '的邮箱', addr: 'mengjiao2@chuanxun.mail' }
+            ],
+            mails: [],
+            seq: 0,
+            lastGen: 0
+        };
+    }
+
+    function load() {
+        if (S) return S;
+        try {
+            const raw = localStorage.getItem(storeKey());
+            const o = raw ? JSON.parse(raw) : null;
+            if (o && Array.isArray(o.boxes) && Array.isArray(o.mails) && o.boxes.length) {
+                S = o;
+                return S;
+            }
+        } catch (e) { }
+        S = fresh();
+        syncNames();
+        save();
+        return S;
+    }
+
+    function save() {
+        try { localStorage.setItem(storeKey(), JSON.stringify(S)); } catch (e) { }
+    }
+
+    /* 换人设后把默认名字同步过来 */
+    function syncNames() {
+        if (!S) return;
+        S.boxes.forEach(b => {
+            if (b.id === 'me') { b.name = '我的邮箱'; if (!b.addr || b.addr.indexOf('@') < 0) b.addr = 'me@chuanxun.mail'; }
+            if (b.id === 'ta1') { b.name = partnerName() + '的邮箱'; }
+        });
+    }
+
+    function boxOf(id) {
+        return (S.boxes || []).find(b => b.id === id) || null;
+    }
+
+    function taBox() {
+        return (S.boxes || []).find(b => b.owner === 'ta') || null;
+    }
+
+    function mailsOf(boxId) {
+        return (S.mails || []).filter(m => m.boxId === boxId).sort((a, b) => b.time - a.time);
+    }
+
+    function unreadOf(boxId) {
+        return (S.mails || []).filter(m => m.boxId === boxId && m.unread).length;
+    }
+
+    function fmtTime(t) {
+        const d = new Date(t);
+        const now = new Date();
+        const p = n => String(n).padStart(2, '0');
+        if (d.toDateString() === now.toDateString()) return `${p(d.getHours())}:${p(d.getMinutes())}`;
+        return `${d.getMonth() + 1}/${d.getDate()}`;
+    }
+
+    function money(n) {
+        const v = Number(n) || 0;
+        return '¥' + v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+
+    function cardLine() {
+        try {
+            if (typeof window.pickCardLine === 'function') return window.pickCardLine(50, null) || '';
+        } catch (e) { }
+        return '';
+    }
+
+    function toast(text) {
+        if (typeof window.showNotification === 'function') window.showNotification(text, 'info', 2400);
+    }
+
+    function sysMsg(text) {
+        try {
+            addMessage({
+                id: Date.now() + Math.random(),
+                sender: null,
+                text: text,
+                type: 'system',
+                timestamp: new Date(),
+                status: 'received'
+            });
+            if (typeof renderMessages === 'function') renderMessages(true);
+        } catch (e) { }
+    }
+
+    /* ---------- 写信 ---------- */
+    function buildBody() {
+        const n = 2 + Math.floor(Math.random() * 2);
+        const lines = [pick(OPENINGS)];
+        for (let i = 0; i < n; i++) {
+            const line = cardLine();
+            if (line) lines.push(line);
+        }
+        lines.push(pick(CLOSINGS));
+        return lines.join('\n');
+    }
+
+    function addMail(obj) {
+        load();
+        const m = Object.assign({
+            id: uid('mail'),
+            boxId: 'me',
+            fromName: partnerName(),
+            fromAddr: '',
+            toName: myName(),
+            subject: '无题',
+            body: '',
+            time: Date.now(),
+            unread: true,
+            kind: 'mail',
+            replies: []
+        }, obj);
+        S.mails.unshift(m);
+        S.mails = S.mails.slice(0, CFG.maxMails);
+        save();
+        return m;
+    }
+
+    /* 对方寄来一封 */
+    function taSend(silent) {
+        load();
+        const box = S.boxes.find(b => b.id === 'me') || S.boxes[0];
+        const ta = taBox() || { name: partnerName(), addr: 'ta@chuanxun.mail' };
+        const m = addMail({
+            boxId: box.id,
+            fromName: ta.name.replace(/的邮箱$/, '') || partnerName(),
+            fromAddr: ta.addr,
+            toName: myName(),
+            subject: pick(SUBJECTS),
+            body: buildBody(),
+            kind: 'mail'
+        });
+        S.lastGen = Date.now();
+        save();
+        if (!silent) {
+            sysMsg(`「${m.fromName}」给你寄了一封邮件：${m.subject}`);
+            toast('邮箱里有新邮件');
+        }
+        if (screen && !screen.classList.contains('mb-hidden')) render();
+        return m;
+    }
+
+    /* 亲密付账单寄到对方邮箱 */
+    function pushBill(order) {
+        load();
+        const box = taBox();
+        if (!box) return null;
+        const m = addMail({
+            boxId: box.id,
+            fromName: myName(),
+            fromAddr: (S.boxes.find(b => b.id === 'me') || {}).addr || 'me@chuanxun.mail',
+            toName: box.name.replace(/的邮箱$/, ''),
+            subject: '亲密付账单 · ' + order.title,
+            body: `商品：${order.title}\n金额：${money(order.amount)}\n支付方式：亲密付\n时间：${new Date().toLocaleString('zh-CN')}\n\n这一笔从你的账户扣的，记在这儿。`,
+            kind: 'bill',
+            meta: { title: order.title, amount: order.amount },
+            unread: true
+        });
+        if (screen && !screen.classList.contains('mb-hidden')) render();
+        return m;
+    }
+
+    /* 通知类（开通亲密付之类） */
+    function pushNotice(o) {
+        load();
+        const box = taBox();
+        if (!box) return null;
+        return addMail({
+            boxId: box.id,
+            fromName: myName(),
+            fromAddr: (S.boxes.find(b => b.id === 'me') || {}).addr || 'me@chuanxun.mail',
+            toName: box.name.replace(/的邮箱$/, ''),
+            subject: o.subject || '通知',
+            body: o.body || '',
+            kind: 'mail',
+            unread: true
+        });
+    }
+
+    /* ---------- 界面 ---------- */
+    function build() {
+        if (screen) return screen;
+        screen = document.createElement('div');
+        screen.id = 'mail-screen';
+        screen.className = 'mb-hidden';
+        screen.innerHTML = `
+            <div class="mb-head">
+                <button class="mb-back" id="mb-back"><i class="fas fa-chevron-left"></i></button>
+                <div class="mb-title" id="mb-title">邮箱</div>
+                <button class="mb-add" id="mb-add"><i class="fas fa-plus"></i></button>
+            </div>
+            <div class="mb-boxes" id="mb-boxes"></div>
+            <div class="mb-body">
+                <div class="mb-list" id="mb-list"></div>
+                <div class="mb-view mb-hidden" id="mb-view"></div>
+            </div>
+            <div class="mb-mask mb-hidden" id="mb-mask">
+                <div class="mb-dialog">
+                    <div class="mb-dialog-title">新加一个邮箱</div>
+                    <input class="mb-input" id="mb-new-name" type="text" maxlength="12" placeholder="给这个邮箱起个名字">
+                    <div class="mb-dialog-btns">
+                        <button class="mb-dialog-cancel" id="mb-new-cancel">算了</button>
+                        <button class="mb-dialog-ok" id="mb-new-ok">建一个</button>
+                    </div>
+                </div>
+            </div>`;
+        document.body.appendChild(screen);
+
+        screen.querySelector('#mb-back').addEventListener('click', () => {
+            if (view === 'detail') { backToList(); return; }
+            close();
+        });
+        screen.querySelector('#mb-add').addEventListener('click', () => {
+            const mask = screen.querySelector('#mb-mask');
+            mask.classList.remove('mb-hidden');
+            const input = screen.querySelector('#mb-new-name');
+            input.value = '';
+            setTimeout(() => input.focus(), 150);
+        });
+        screen.querySelector('#mb-new-cancel').addEventListener('click', () => {
+            screen.querySelector('#mb-mask').classList.add('mb-hidden');
+        });
+        screen.querySelector('#mb-new-ok').addEventListener('click', () => {
+            const input = screen.querySelector('#mb-new-name');
+            const name = String(input.value || '').trim();
+            if (!name) { toast('先起个名字'); return; }
+            load();
+            S.boxes.push({
+                id: uid('box'),
+                owner: 'ta',
+                name: name.indexOf('邮箱') >= 0 ? name : name + '的邮箱',
+                addr: slug(name) + '@chuanxun.mail'
+            });
+            save();
+            screen.querySelector('#mb-mask').classList.add('mb-hidden');
+            render();
+            toast('建好了');
+        });
+        screen.querySelector('#mb-boxes').addEventListener('click', (e) => {
+            const chip = e.target.closest('[data-box]');
+            if (!chip) return;
+            activeBox = chip.dataset.box;
+            view = 'list';
+            render();
+        });
+        screen.querySelector('#mb-list').addEventListener('click', (e) => {
+            const row = e.target.closest('[data-mail]');
+            if (!row) return;
+            openMail(row.dataset.mail);
+        });
+        return screen;
+    }
+
+    function render() {
+        if (!screen) return;
+        load();
+        if (!activeBox || !boxOf(activeBox)) activeBox = S.boxes[0].id;
+
+        const boxesEl = screen.querySelector('#mb-boxes');
+        if (boxesEl) {
+            boxesEl.innerHTML = S.boxes.map(b => {
+                const n = unreadOf(b.id);
+                return `<button class="mb-chip ${b.id === activeBox ? 'active' : ''}" data-box="${b.id}">
+                    ${b.owner === 'me' ? '<i class="fas fa-user"></i>' : '<i class="fas fa-heart"></i>'}
+                    <span>${b.name.replace(/的邮箱$/, '')}</span>
+                    ${n ? `<em>${n}</em>` : ''}
+                </button>`;
+            }).join('');
+        }
+
+        const box = boxOf(activeBox);
+        const listEl = screen.querySelector('#mb-list');
+        const viewEl = screen.querySelector('#mb-view');
+        if (!listEl || !viewEl) return;
+
+        if (view === 'detail' && openMailId) {
+            listEl.classList.add('mb-hidden');
+            viewEl.classList.remove('mb-hidden');
+            renderDetail();
+            return;
+        }
+
+        listEl.classList.remove('mb-hidden');
+        viewEl.classList.add('mb-hidden');
+
+        const mails = mailsOf(activeBox);
+        listEl.innerHTML = `
+            <div class="mb-addr"><i class="fas fa-at"></i>${box ? box.addr : ''}</div>
+            ${mails.length ? mails.map(m => `
+                <button class="mb-row ${m.unread ? 'unread' : ''}" data-mail="${m.id}">
+                    <div class="mb-row-top">
+                        <b>${m.fromName}</b>
+                        ${m.kind === 'bill' ? '<span class="mb-tag">账单</span>' : ''}
+                        <em>${fmtTime(m.time)}</em>
+                    </div>
+                    <div class="mb-row-sub">${m.subject}</div>
+                    <div class="mb-row-abs">${String(m.body || '').replace(/\n/g, ' ').slice(0, 34)}</div>
+                </button>`).join('') : '<div class="mb-empty">这个邮箱还没有邮件</div>'}`;
+    }
+
+    function openMail(id) {
+        load();
+        const m = S.mails.find(x => x.id === id);
+        if (!m) return;
+        m.unread = false;
+        openMailId = id;
+        view = 'detail';
+        save();
+        render();
+    }
+
+    function backToList() {
+        view = 'list';
+        openMailId = null;
+        render();
+    }
+
+    function renderDetail() {
+        const viewEl = screen.querySelector('#mb-view');
+        const m = S.mails.find(x => x.id === openMailId);
+        if (!m) { backToList(); return; }
+        viewEl.innerHTML = `
+            <div class="mb-detail">
+                <div class="mb-detail-sub">${m.subject}</div>
+                <div class="mb-detail-meta">
+                    <span>${m.fromName} &lt;${m.fromAddr || '—'}&gt;</span>
+                    <em>${new Date(m.time).toLocaleString('zh-CN')}</em>
+                </div>
+                <div class="mb-detail-to">收件人：${m.toName}</div>
+                ${m.kind === 'bill' ? `<div class="mb-bill"><i class="fas fa-receipt"></i>亲密付账单 · ${money(m.meta && m.meta.amount)}</div>` : ''}
+                <div class="mb-detail-body">${String(m.body || '').replace(/</g, '&lt;')}</div>
+                ${(m.replies || []).length ? `<div class="mb-replies">${m.replies.map(r => `
+                    <div class="mb-reply"><b>${r.fromName}</b><span>${new Date(r.time).toLocaleString('zh-CN')}</span><p>${String(r.body).replace(/</g, '&lt;')}</p></div>`).join('')}</div>` : ''}
+                <div class="mb-write">
+                    <textarea class="mb-textarea" id="mb-reply-text" rows="3" placeholder="回一封"></textarea>
+                    <button class="mb-send" id="mb-reply-send"><i class="fas fa-paper-plane"></i> 发送</button>
+                </div>
+            </div>`;
+        const btn = viewEl.querySelector('#mb-reply-send');
+        if (btn) btn.addEventListener('click', () => {
+            const ta = viewEl.querySelector('#mb-reply-text');
+            sendReply(m, String(ta.value || '').trim());
+        });
+    }
+
+    function sendReply(m, text) {
+        if (!text) { toast('写点什么再发'); return; }
+        load();
+        const fromMe = { fromName: myName(), fromAddr: (S.boxes.find(b => b.id === 'me') || {}).addr, time: Date.now(), body: text };
+        if (!Array.isArray(m.replies)) m.replies = [];
+        m.replies.push(fromMe);
+        m.unread = false;
+        save();
+
+        /* 对方邮箱里也落一封 */
+        const target = S.boxes.find(b => b.id !== 'me' && (b.name.indexOf(String(m.fromName)) >= 0 || b.owner === 'ta'));
+        if (target) {
+            addMail({
+                boxId: target.id,
+                fromName: myName(),
+                fromAddr: fromMe.fromAddr,
+                toName: target.name.replace(/的邮箱$/, ''),
+                subject: 'Re: ' + m.subject,
+                body: text,
+                kind: 'mail'
+            });
+        }
+        sysMsg(`你给「${m.fromName}」回了邮件：${m.subject}`);
+        render();
+
+        if (Math.random() < CFG.replyBackChance) {
+            const delay = 45000 + Math.random() * 105000;
+            setTimeout(() => {
+                load();
+                const box = S.boxes.find(b => b.id === 'me') || S.boxes[0];
+                const back = addMail({
+                    boxId: box.id,
+                    fromName: m.fromName,
+                    fromAddr: m.fromAddr || '',
+                    toName: myName(),
+                    subject: 'Re: ' + m.subject,
+                    body: (cardLine() || pick(CLOSINGS)),
+                    kind: 'mail'
+                });
+                if (screen && !screen.classList.contains('mb-hidden')) render();
+                sysMsg(`「${back.fromName}」回了你的邮件`);
+                toast('有一封回信');
+            }, delay);
+        } else {
+            toast('发出去了');
+        }
+    }
+
+    /* ---------- 开关 ---------- */
+    function open() {
+        load();
+        syncNames();
+        build();
+        view = 'list';
+        openMailId = null;
+        if (!activeBox) activeBox = S.boxes[0].id;
+        render();
+        screen.classList.remove('mb-hidden');
+    }
+
+    function close() {
+        if (!screen) return;
+        screen.classList.add('mb-hidden');
+    }
+
+    function maybeTaMail(force) {
+        load();
+        if (!force) {
+            if (Date.now() - Number(S.lastGen || 0) < CFG.cooldown) return null;
+            if (Math.random() > CFG.tickChance) return null;
+        }
+        return taSend(false);
+    }
+
+    function boot() {
+        setTimeout(() => {
+            load();
+            if (Math.random() < CFG.bootChance) taSend(false);
+        }, CFG.bootDelay);
+        setInterval(() => { maybeTaMail(false); }, CFG.tickMs);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+
+    window.Mailbox = {
+        open,
+        close,
+        pushBill,
+        pushNotice,
+        send: () => taSend(true),
+        write: () => taSend(false),
+        get unread() { load(); return S.mails.filter(m => m.unread).length; },
+        get data() { return load(); }
+    };
+})();

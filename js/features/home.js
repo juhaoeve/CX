@@ -20,6 +20,9 @@
         { key: 'game', icon: 'fa-gamepad', label: '游戏', page: 1, action: () => openGameRoom() },
         { key: 'calendar', icon: 'fa-calendar-days', label: '日历', page: 1, action: () => triggerLegacy('mood-function') },
         { key: 'anniversary', icon: 'fa-heart', label: '纪念日', page: 1, action: () => triggerLegacy('anniversary-function') },
+        { key: 'farm', icon: 'fa-seedling', label: '菜地', page: 2, action: () => openFarm() },
+        { key: 'shop', icon: 'fa-store', label: '商城', page: 2, action: () => openShop() },
+        { key: 'mailbox', icon: 'fa-at', label: '邮箱', page: 2, action: () => openMailbox() },
         { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', page: 2, action: () => triggerLegacy('fortune-lenormand-function') },
         { key: 'favorites', icon: 'fa-bookmark', label: '收藏', page: 2, action: () => openFavorites() },
         { key: 'ledger', icon: 'fa-wallet', label: '记账', page: 2, action: () => openTool('openLedger') },
@@ -429,6 +432,30 @@
                 </button>`;
             }).join('');
         });
+    }
+
+    function openFarm() {
+        if (window.Farm && typeof window.Farm.open === 'function') {
+            window.Farm.open();
+        } else {
+            showNotification('菜地还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openShop() {
+        if (window.Shop && typeof window.Shop.open === 'function') {
+            window.Shop.open();
+        } else {
+            showNotification('商城还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openMailbox() {
+        if (window.Mailbox && typeof window.Mailbox.open === 'function') {
+            window.Mailbox.open();
+        } else {
+            showNotification('邮箱还没加载好', 'warning', 2200);
+        }
     }
 
     function openTool(name) {
@@ -844,16 +871,41 @@
     let currentPage = 1;
     let swipeStart = null;
 
-    function setPage(n) {
-        currentPage = n === 2 ? 2 : 1;
-        const track = document.getElementById('hs-track');
-        // 轨道宽度是容器的 200%，所以一页 = 轨道自身宽度的 50%
-        if (track) track.style.transform = `translateX(-${(currentPage - 1) * 50}%)`;
+    function updateDots() {
         const dots = document.getElementById('hs-dots');
-        if (dots) {
-            Array.prototype.forEach.call(dots.children, (d, i) => {
-                d.classList.toggle('active', i === currentPage - 1);
-            });
+        if (!dots) return;
+        Array.prototype.forEach.call(dots.children, (d, i) => {
+            d.classList.toggle('active', i === currentPage - 1);
+        });
+    }
+
+    // 改成原生横向滚动：手机上跟手、有惯性，不用整层位移做动画
+    function setPage(n, smooth) {
+        currentPage = n === 2 ? 2 : 1;
+        const pager = document.getElementById('hs-pager');
+        if (pager) {
+            const left = (currentPage - 1) * pager.clientWidth;
+            if (smooth === false) pager.scrollLeft = left;
+            else if (typeof pager.scrollTo === 'function') {
+                try { pager.scrollTo({ left: left, behavior: 'smooth' }); }
+                catch (e) { pager.scrollLeft = left; }
+            } else {
+                pager.scrollLeft = left;
+            }
+        }
+        updateDots();
+    }
+
+    function syncPageFromScroll() {
+        const pager = document.getElementById('hs-pager');
+        if (!pager) return;
+        const w = pager.clientWidth;
+        if (!w) return;
+        const n = Math.round(pager.scrollLeft / w) + 1;
+        const page = n >= 2 ? 2 : 1;
+        if (page !== currentPage) {
+            currentPage = page;
+            updateDots();
         }
     }
 
@@ -862,14 +914,18 @@
     }
 
     function endSwipe(e) {
+        // 滚动交给浏览器原生处理，这里只在松手后对齐一次，防止停在两页中间
         if (!swipeStart) return;
         const dx = e.clientX - swipeStart.x;
         const dy = e.clientY - swipeStart.y;
-        const dt = Date.now() - swipeStart.t;
         swipeStart = null;
-        if (dt > 900 || Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return;
-        if (dx < 0 && currentPage === 1) setPage(2);
-        else if (dx > 0 && currentPage === 2) setPage(1);
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        setTimeout(() => {
+            const pager = document.getElementById('hs-pager');
+            if (!pager || !pager.clientWidth) return;
+            const page = Math.round(pager.scrollLeft / pager.clientWidth) + 1;
+            setPage(page >= 2 ? 2 : 1);
+        }, 120);
     }
 
     function cancelPress() {
@@ -892,10 +948,10 @@
 
         // 长按 / 右键 → 换图标
         grid.addEventListener('pointerdown', (e) => {
+            startSwipe(e);
             const btn = e.target.closest('[data-app]');
-            if (!btn) { startSwipe(e); return; }
+            if (!btn) return;
             cancelPress();
-            swipeStart = null;
             pressApp = btn.dataset.app;
             pressStart = { x: e.clientX, y: e.clientY };
             longPressFired = false;
@@ -914,7 +970,8 @@
             grid.addEventListener(ev, cancelPress);
         });
 
-        // 左右滑动换页
+        // 左右滑动换页（原生滚动，这里只同步圆点）
+        grid.addEventListener('scroll', syncPageFromScroll, { passive: true });
         grid.addEventListener('pointerup', endSwipe);
         grid.addEventListener('pointercancel', () => { swipeStart = null; });
         grid.addEventListener('pointerleave', () => { swipeStart = null; });
