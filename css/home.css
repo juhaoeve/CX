@@ -3588,7 +3588,7 @@ html[data-theme="dark"] #home-screen.hs-has-bg::after {
 .pay-act.no { background: var(--bg-secondary, #eef0f3); color: var(--text-secondary, #6b7280); }
 
 /* 动作卡：偷吃警告 / 锁屏警告 / 清理请求 */
-.message-card { background: transparent !important; box-shadow: none !important; padding: 0 !important; max-width: 82%; }
+.message-card { background: transparent !important; box-shadow: none !important; padding: 0 !important; max-width: 100%; }
 .act-card { background: var(--bg-secondary, #f6f7f9); border: 1px solid var(--border-color, #e6e8ec); border-radius: 14px; padding: 11px 13px; min-width: 198px; max-width: 100%; box-sizing: border-box; }
 .act-card-head { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: var(--text-primary, #2b2f36); }
 .act-card-head i { color: var(--accent-color, #ff7a8a); font-size: 12px; }
@@ -8169,3 +8169,32 @@ html[data-theme="dark"] .input-field #voice-btn { color: #6f6f73; }
     color: #94836b;
     font-variant-numeric: tabular-nums;
 }
+
+/* ===== 时差：色调跟随外观设置的主题色 ===== */
+.tg-card {
+    background: var(--card-bg, #fff);
+    border: 1px solid rgba(var(--accent-color-rgb, 197, 164, 126), .18);
+    color: var(--text-primary);
+    box-shadow: 0 22px 52px -26px rgba(0, 0, 0, .42);
+}
+.tg-head b { color: var(--text-primary); }
+.tg-head span { color: var(--text-secondary); }
+.tg-x { background: rgba(var(--accent-color-rgb, 197, 164, 126), .14); color: var(--text-secondary); }
+.tg-face {
+    background: linear-gradient(160deg, rgba(var(--accent-color-rgb, 197, 164, 126), .13), rgba(var(--accent-color-rgb, 197, 164, 126), .04));
+    border: 1px solid rgba(var(--accent-color-rgb, 197, 164, 126), .20);
+}
+.tg-who { color: var(--text-secondary); }
+.tg-clock { color: var(--text-primary); }
+.tg-date { color: var(--text-secondary); }
+.tg-shift {
+    color: var(--text-secondary);
+    border-top: 1px dashed rgba(var(--accent-color-rgb, 197, 164, 126), .26);
+    border-bottom: 1px dashed rgba(var(--accent-color-rgb, 197, 164, 126), .26);
+}
+.tg-reroll {
+    background: rgba(var(--accent-color-rgb, 197, 164, 126), .12);
+    border: 1px solid rgba(var(--accent-color-rgb, 197, 164, 126), .30);
+    color: var(--text-primary);
+}
+.tg-reroll i { color: var(--accent-color); }

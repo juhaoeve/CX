@@ -109,9 +109,9 @@
 
     /**
      * page = 0 本周（周一起算），-1 上周，1 下周……
-     * 数字只在「这一天过完」之后才出：今天的格子到今晚 24:00 才落数，
-     * 第二天不会跟着一起出，要等第二天自己过完。
-     * 睡眠记的是昨晚那一觉，早上已经睡完，所以当天就能看。
+     * 工作和睡眠用同一套算法：数字只在「这一天过完」之后才出，
+     * 今天的格子到今晚 24:00 才落数，第二天不会跟着一起出，
+     * 要等第二天自己过完。
      */
     function daysFor(page) {
         const today = midnight(new Date());
@@ -123,8 +123,8 @@
             const isFuture = off > 0;
             const isToday = off === 0;
             let work = null, sleep = null;
-            if (off < 0) work = dayHours(d);            // 过完一天才落数
-            if (!isFuture) sleep = daySleep(d);
+            // 工作和睡眠同一套：这一天过完才落数，今天留空
+            if (off < 0) { work = dayHours(d); sleep = daySleep(d); }
             out.push({
                 date: d, off: off, isToday: isToday, isFuture: isFuture,
                 label: WEEK_LABEL[d.getDay()], work: work, sleep: sleep
@@ -300,11 +300,11 @@
         const body = mask.querySelector('#wv-body');
         if (body) {
             const hasFuture = list.some(d => d.isFuture);
-            const workPending = list.some(d => d.isToday && d.work == null);
+            const todayPending = list.some(d => d.isToday && (d.work == null || d.sleep == null));
             body.innerHTML =
                 sectionHTML('fa-briefcase', '工作时长', headValue(list, 'work'), chartHTML(list, 'work', wc)) +
                 sectionHTML('fa-moon', '睡眠时长', headValue(list, 'sleep'), chartHTML(list, 'sleep', sc)) +
-                ((hasFuture || workPending) ? `<div class="wv-hint">每天的工作时长等这一天过完才出，第二天的要等它自己过完</div>` : '');
+                ((hasFuture || todayPending) ? `<div class="wv-hint">工作和睡眠都等这一天过完才出数，今天的要等今晚 24:00</div>` : '');
         }
         const rows = mask.querySelector('.wv-colors');
         if (rows) {

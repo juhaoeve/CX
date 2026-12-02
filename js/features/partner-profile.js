@@ -1,8 +1,9 @@
 /**
- * partner-profile.js —— 主页「他的信息」
+ * partner-profile.js —— 主页「他的档案」
  *
  * 一张纸：左边是年龄 / 生日 / 身份 / 爱人这些条目（点一下改），可以自己加条目；
  * 右边一张长方形照片；整张纸的背景也能换成自己的图。
+ * 文字存 localStorage，照片和纸存 IndexedDB（localforage），照片多大都塞得下。
  * 姓名改完会同步到顶栏和聊天里的称呼。
  */
 (function () {
@@ -39,7 +40,8 @@
         try { raw = JSON.parse(localStorage.getItem(storeKey()) || '{}') || {}; } catch (e) { raw = {}; }
 
         let fields;
-        if (Array.isArray(raw.fields) && raw.fields.length) {
+        if (Array.isArray(raw.fields)) {
+            // 空数组也是合法状态：四条默认条目被删光了
             fields = raw.fields.map(f => ({
                 k: String((f && f.k) || '').slice(0, 12),
                 v: String((f && f.v) || ''),
@@ -56,21 +58,52 @@
 
         data = {
             name: raw.name != null ? String(raw.name) : '',
-            photo: typeof raw.photo === 'string' ? raw.photo : '',
-            bg: typeof raw.bg === 'string' ? raw.bg : '',
-            fields
+            photo: '',
+            bg: '',
+            fields,
+            _legacy: {
+                photo: typeof raw.photo === 'string' ? raw.photo : '',
+                bg: typeof raw.bg === 'string' ? raw.bg : ''
+            }
         };
         return data;
     }
 
+    /* 只存文字，图另放 IndexedDB，localStorage 不会撑爆 */
     function save() {
         try {
-            localStorage.setItem(storeKey(), JSON.stringify(data));
+            localStorage.setItem(storeKey(), JSON.stringify({ name: data.name, fields: data.fields }));
             return true;
         } catch (e) {
-            showNotification('没存下，换张小一点的图试试', 'warning', 2400);
+            showNotification('这次没存下，过会儿再试', 'warning', 2200);
             return false;
         }
+    }
+
+    function lfKey(name) {
+        try { return getStorageKey(name); } catch (e) { return name; }
+    }
+
+    function lf() {
+        try { return typeof localforage !== 'undefined' ? localforage : null; } catch (e) { return null; }
+    }
+
+    function readImgs() {
+        const store = lf();
+        if (!store) return Promise.resolve();
+        return Promise.all([
+            store.getItem(lfKey('partnerPhoto')).catch(() => ''),
+            store.getItem(lfKey('partnerPaper')).catch(() => '')
+        ]).then(([p, b]) => {
+            data.photo = p || '';
+            data.bg = b || '';
+        });
+    }
+
+    function writeImg(name, src) {
+        const store = lf();
+        if (!store) return Promise.reject(new Error('no-store'));
+        return store.setItem(lfKey(name), src);
     }
 
     function displayName() {
@@ -87,43 +120,57 @@
         });
     }
 
-    /* 长方形照片：按 3:4 居中裁切 */
+    /* 长方形照片：按 3:4 居中裁切，太大就再压一档 */
     function compressPhoto(file) {
         return readAsDataURL(file).then(src => new Promise(resolve => {
             const img = new Image();
             img.onload = () => {
-                const w = 420, h = 560;
-                const canvas = document.createElement('canvas');
-                canvas.width = w;
-                canvas.height = h;
-                const ctx = canvas.getContext('2d');
-                const scale = Math.max(w / img.width, h / img.height);
-                const dw = img.width * scale, dh = img.height * scale;
-                ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
-                try { resolve(canvas.toDataURL('image/jpeg', 0.86)); }
-                catch (e) { resolve(src); }
+                const steps = [[360, 480, 0.84], [300, 400, 0.74], [240, 320, 0.64]];
+                let out = src;
+                for (let i = 0; i < steps.length; i++) {
+                    const [w, h, q] = steps[i];
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#fbf6ea';
+                    ctx.fillRect(0, 0, w, h);
+                    const scale = Math.max(w / img.width, h / img.height);
+                    const dw = img.width * scale, dh = img.height * scale;
+                    ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+                    try { out = canvas.toDataURL('image/jpeg', q); }
+                    catch (e) { out = src; break; }
+                    if (out.length < 420000) break;
+                }
+                resolve(out);
             };
             img.onerror = () => resolve(src);
             img.src = src;
         }));
     }
 
-    /* 纸的背景：长边压到 720 */
+    /* 纸的背景：长边压到 720，太大再降一档 */
     function compressBg(file) {
         return readAsDataURL(file).then(src => new Promise(resolve => {
             const img = new Image();
             img.onload = () => {
-                const max = 720;
-                const scale = Math.min(1, max / Math.max(img.width, img.height));
-                const w = Math.round(img.width * scale);
-                const h = Math.round(img.height * scale);
-                const canvas = document.createElement('canvas');
-                canvas.width = w;
-                canvas.height = h;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, w, h);
-                try { resolve(canvas.toDataURL('image/jpeg', 0.74)); }
-                catch (e) { resolve(src); }
+                const steps = [720, 600, 480];
+                let out = src;
+                for (let i = 0; i < steps.length; i++) {
+                    const max = steps[i];
+                    const scale = Math.min(1, max / Math.max(img.width, img.height));
+                    const w = Math.round(img.width * scale);
+                    const h = Math.round(img.height * scale);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    try { out = canvas.toDataURL('image/jpeg', 0.72 - i * 0.08); }
+                    catch (e) { out = src; break; }
+                    if (out.length < 700000) break;
+                }
+                resolve(out);
             };
             img.onerror = () => resolve(src);
             img.src = src;
@@ -146,7 +193,7 @@
         return `<div class="pf-row" data-idx="${i}">
             <span class="pf-k">${esc(f.k || '未命名')}</span>
             <span class="pf-v">${show}</span>
-            ${f.custom ? '<button class="pf-del" data-del="1" title="删掉这条"><i class="fas fa-xmark"></i></button>' : '<i class="fas fa-pen pf-pen"></i>'}
+            <button class="pf-del" data-del="1" title="删掉这条"><i class="fas fa-xmark"></i></button>
         </div>`;
     }
 
@@ -274,7 +321,7 @@
 
     function removeField(idx) {
         const f = data.fields[idx];
-        if (!f || !f.custom) return;
+        if (!f) return;
         data.fields.splice(idx, 1);
         save();
         editField = null;
@@ -290,7 +337,7 @@
         mask.innerHTML = `
             <div class="pf-card">
                 <div class="pf-head">
-                    <div><b>他的信息</b><span>一张写他的纸</span></div>
+                    <div><b>他的档案</b><span>写着他的一页纸</span></div>
                     <button class="pf-x" id="pf-x"><i class="fas fa-xmark"></i></button>
                 </div>
                 <div id="pf-body"></div>
@@ -384,10 +431,10 @@
             try {
                 const src = await compressPhoto(file);
                 data.photo = src;
-                if (save()) {
-                    applyPhoto();
-                    showNotification('照片换好了', 'success', 1600);
-                }
+                applyPhoto();
+                writeImg('partnerPhoto', src)
+                    .then(() => showNotification('照片换好了', 'success', 1600))
+                    .catch(() => showNotification('这张图没存下，换一张试试', 'warning', 2200));
             } catch (err) {
                 showNotification('这张图片读不出来', 'warning', 2200);
             }
@@ -404,10 +451,10 @@
             try {
                 const src = await compressBg(file);
                 data.bg = src;
-                if (save()) {
-                    applyBg();
-                    showNotification('纸换了', 'success', 1600);
-                }
+                applyBg();
+                writeImg('partnerPaper', src)
+                    .then(() => showNotification('纸换了', 'success', 1600))
+                    .catch(() => showNotification('这张图没存下，换一张试试', 'warning', 2200));
             } catch (err) {
                 showNotification('这张图片读不出来', 'warning', 2200);
             }
@@ -422,6 +469,20 @@
         build();
         mask.classList.add('is-on');
         render();
+
+        readImgs().then(() => {
+            const lg = data._legacy || {};
+            const jobs = [];
+            if (lg.photo && !data.photo) { data.photo = lg.photo; jobs.push(writeImg('partnerPhoto', lg.photo)); }
+            if (lg.bg && !data.bg) { data.bg = lg.bg; jobs.push(writeImg('partnerPaper', lg.bg)); }
+            applyPhoto();
+            applyBg();
+            data._legacy = {};
+            if (jobs.length) {
+                // 老存档的图搬进 IndexedDB 后，localStorage 里那份就删掉
+                Promise.all(jobs).then(() => save()).catch(() => { });
+            }
+        });
     }
 
     function close() {

@@ -15,7 +15,7 @@
 
     const APPS = [
         { key: 'chat', icon: 'fa-comment-dots', label: '聊天', action: () => openChatList() },
-        { key: 'profile', icon: 'fa-id-card', label: '他的信息', action: () => openPartnerProfile() },
+        { key: 'profile', icon: 'fa-id-card', label: '他的档案', action: () => openPartnerProfile() },
         { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', action: () => triggerLegacy('envelope-function') },
         { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', action: () => openMoments() },
         { key: 'music', icon: 'fa-music', label: '音乐', action: () => openMusicRoom() },
@@ -461,7 +461,7 @@
         if (window.PartnerProfile && typeof window.PartnerProfile.open === 'function') {
             window.PartnerProfile.open();
         } else {
-            showNotification('他的信息还没加载好', 'warning', 2200);
+            showNotification('他的档案还没加载好', 'warning', 2200);
         }
     }
 
