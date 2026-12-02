@@ -15,7 +15,7 @@
         raiseChance: 0.55,      // 申请提额时他同意的概率
         raiseMin: 300,
         raiseMax: 1200,
-        raiseCooldown: 24 * 60 * 60 * 1000   // 一天只能求一次提额
+        raiseCooldown: 0             // 不设冷却，想提就提
     };
 
     let st = null;
@@ -161,7 +161,7 @@
         if (!st.on) return { ok: false, why: 'off' };
         const left = raiseLeftMs();
         if (left > 0) {
-            toast('刚提过，' + Math.ceil(left / 3600000) + ' 小时后再求他');
+            toast('刚提过，' + Math.ceil(left / 60000) + ' 分钟后再找他');
             return { ok: false, why: 'cool' };
         }
         st.lastRaise = Date.now();
@@ -256,8 +256,8 @@
                     </div>
                     <button class="im-raise" id="im-raise"><i class="fas fa-arrow-up"></i> 申请提高额度</button>
                     <div class="im-hint">${raiseLeftMs() > 0
-                        ? '刚提过，' + Math.ceil(raiseLeftMs() / 3600000) + ' 小时后才能再求他'
-                        : '额度不够的话，可以再跟他商量商量'}</div>
+                        ? '刚提过，' + Math.ceil(raiseLeftMs() / 60000) + ' 分钟后再找他'
+                        : '额度不够的话，随时可以再跟他商量'}</div>
                     <button class="im-off" id="im-off">解除亲密付</button>
                 </div>`;
         }

@@ -7727,3 +7727,125 @@ html[data-theme="dark"] .input-field #voice-btn { color: #6f6f73; }
 #fm-expand { color: rgba(var(--accent-color-rgb), 1); }
 #fm-expand.off { opacity: .45; }
 #fm-expand-txt { font-size: 10.5px; }
+
+/* ============================================================
+   小游戏：贪吃蛇 / 叠叠乐 / 乒乓对决
+   ============================================================ */
+.arc-root {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    align-items: stretch;
+}
+
+.arc-hud {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11px;
+    letter-spacing: .5px;
+    color: var(--text-secondary);
+}
+
+.arc-hud b {
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.arc-hud-tip {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    opacity: .95;
+    text-align: right;
+}
+
+.arc-score {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 8px 0;
+}
+
+.arc-score b {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--accent-color);
+    font-variant-numeric: tabular-nums;
+}
+
+.arc-score span {
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: var(--accent-color);
+    background: rgba(var(--accent-color-rgb), 0.12);
+    border: 1px solid rgba(var(--accent-color-rgb), 0.18);
+    border-radius: 9px;
+    padding: 3px 9px;
+    white-space: nowrap;
+}
+
+.arc-stage {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+}
+
+.arc-canvas {
+    display: block;
+    width: 100%;
+    max-width: 300px;
+    border-radius: 14px;
+    touch-action: none;
+    border: 1px solid rgba(var(--accent-color-rgb), 0.16);
+    background: var(--primary-bg);
+}
+
+.arc-dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(2, 42px);
+    gap: 6px;
+    justify-content: center;
+}
+
+.arc-key {
+    border-radius: 13px;
+    border: 1px solid rgba(var(--accent-color-rgb), 0.22);
+    background: rgba(var(--accent-color-rgb), 0.10);
+    color: var(--accent-color);
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .12s ease, background .12s ease;
+}
+
+.arc-key:active {
+    transform: scale(.93);
+    background: rgba(var(--accent-color-rgb), 0.2);
+}
+
+.arc-key[data-dir="up"] { grid-column: 2; grid-row: 1; }
+.arc-key[data-dir="left"] { grid-column: 1; grid-row: 2; }
+.arc-key[data-dir="down"] { grid-column: 2; grid-row: 2; }
+.arc-key[data-dir="right"] { grid-column: 3; grid-row: 2; }
+
+.arc-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.arc-actions .arc-btn {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.arc-btn:disabled {
+    opacity: .45;
+}

@@ -23,7 +23,10 @@
     const GAMES = {
         gomoku: { name: '五子棋', icon: 'fa-th', desc: '十五路棋盘，先连成五子的人赢' },
         ttt: { name: '井字棋', icon: 'fa-hashtag', desc: '三格连线，一局只要几步' },
-        draw: { name: '一起画画', icon: 'fa-palette', desc: '一块画布，一人轮着添几笔' }
+        draw: { name: '一起画画', icon: 'fa-palette', desc: '一块画布，一人轮着添几笔' },
+        snake: { name: '贪吃蛇', icon: 'fa-worm', desc: '吃果子变长，别撞墙也别咬到自己' },
+        stack: { name: '叠叠乐', icon: 'fa-layer-group', desc: '一人放一层，谁叠歪了谁输' },
+        pong: { name: '乒乓对决', icon: 'fa-table-tennis-paddle-ball', desc: '你守左边他守右边，先到 5 分' }
     };
 
     /* ============================================================
@@ -173,6 +176,30 @@
                     </div>
                 </div>
 
+                <!-- 贪吃蛇 -->
+                <div class="gm-view gm-body" id="gm-view-snake" style="display:none;">
+                    <div class="gm-opp" id="sn-opp"></div>
+                    <div class="gm-status" id="sn-status">吃果子变长，撞墙或者咬到自己就结束</div>
+                    <div class="arc-root" id="arc-snake-root"></div>
+                    <div class="gm-talks" id="sn-talks"></div>
+                </div>
+
+                <!-- 叠叠乐 -->
+                <div class="gm-view gm-body" id="gm-view-stack" style="display:none;">
+                    <div class="gm-opp" id="st-opp"></div>
+                    <div class="gm-status" id="st-status">一人放一层，越叠越窄</div>
+                    <div class="arc-root" id="arc-stack-root"></div>
+                    <div class="gm-talks" id="st-talks"></div>
+                </div>
+
+                <!-- 乒乓对决 -->
+                <div class="gm-view gm-body" id="gm-view-pong" style="display:none;">
+                    <div class="gm-opp" id="pn-opp"></div>
+                    <div class="gm-status" id="pn-status">按住球场上下拖动，先拿 5 分的人赢</div>
+                    <div class="arc-root" id="arc-pong-root"></div>
+                    <div class="gm-talks" id="pn-talks"></div>
+                </div>
+
                 <!-- 一起画画 -->
                 <div class="gm-view gm-body" id="gm-view-draw" style="display:none;">
                     <div class="gm-opp" id="dr-opp"></div>
@@ -268,7 +295,7 @@
         });
     }
 
-    const VIEWS = ['lobby', 'picker', 'gomoku', 'ttt', 'fly', 'draw'];
+    const VIEWS = ['lobby', 'picker', 'gomoku', 'ttt', 'fly', 'draw', 'snake', 'stack', 'pong'];
 
     function showView(name) {
         view = name;
@@ -288,6 +315,7 @@
         if (chat) chat.style.display = TALKS_OF[name] ? 'flex' : 'none';
 
         if (name === 'draw') setTimeout(sizeCanvas, 60);
+        if (window.Arcade && ['snake', 'stack', 'pong'].indexOf(name) < 0) window.Arcade.stop();
     }
 
     /* ---------------- 选人 ---------------- */
@@ -396,13 +424,22 @@
             fcStart((people && people.length) ? people : [p]);
         }
         else if (game === 'draw') { showView('draw'); startArt(); }
+        else if (game === 'snake' || game === 'stack' || game === 'pong') {
+            showView(game);
+            if (window.Arcade) {
+                window.Arcade.play(game, document.getElementById('arc-' + game + '-root'), {
+                    taName: taName(),
+                    onTalk: (text) => pushTalk(game === 'snake' ? 'sn' : game === 'stack' ? 'st' : 'pn', text, 'ta')
+                });
+            }
+        }
     }
 
     function renderOpponent() {
         const av = partner && partner.avatar
             ? `<img src="${esc(partner.avatar)}" alt="">`
             : `<i class="fas fa-user"></i>`;
-        ['gk-opp', 'tt-opp', 'dr-opp'].forEach(id => {
+        ['gk-opp', 'tt-opp', 'dr-opp', 'sn-opp', 'st-opp', 'pn-opp'].forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
             el.innerHTML = `<span class="gm-opp-av">${av}</span>
@@ -1800,6 +1837,7 @@
     }
 
     function close() {
+        if (window.Arcade) window.Arcade.stop();
         if (sheet) sheet.classList.add('rs-hidden');
     }
 

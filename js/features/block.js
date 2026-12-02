@@ -10,8 +10,9 @@
         taUnblockTick: 0.30,        // 他隔一会儿自己放出来的概率
         taUnblockAfter: 12 * 60 * 1000,
         askUnblockChance: 0.55,     // 我去问他能不能解开
-        taBegAfter: 3 * 60 * 1000,  // 我拉黑他之后，隔 3 分钟他才开始求
-        taBegChance: 0.28,          // 每 5 分钟掷一次
+        taBegAfter: 40 * 1000,      // 我拉黑他之后，隔 40 秒就开始求
+        taBegChance: 0.45,          // 每 1 分钟掷一次
+        taBegTickMs: 60 * 1000,
         taBegLimit: 3               // 最多求三次
     };
 
@@ -359,7 +360,6 @@
             if (n >= CFG.taBlockMinMsgs && Math.random() < CFG.taBlockTick) taBlocksMe();
             return;
         }
-        if (s.byMe) { taBegsUnblock(); return; }
         if (s.byTa && Date.now() - s.atTa > CFG.taUnblockAfter && Math.random() < CFG.taUnblockTick) {
             taUnblocksMe();
         }
@@ -398,6 +398,11 @@
             renderBar();
         }, 2000);
         setInterval(tick, CFG.taBlockTickMs);
+        // 求饶单独走一条较快的节拍，不受 5 分钟拉黑判定影响
+        setInterval(function () {
+            var s = load();
+            if (s.byMe) taBegsUnblock();
+        }, CFG.taBegTickMs);
     }
 
     window.BlockFeature = {

@@ -2,6 +2,7 @@ let envelopeData = { outbox: [], inbox: [] };
 let currentEnvTab = 'outbox';
 let editingEnvId = null; 
 let editingEnvSection = null; 
+let replyToId = null;   // 正在回的那封来信 id
 
 async function loadEnvelopeData() {
     const saved = await localforage.getItem(getStorageKey('envelopeData'));
@@ -37,12 +38,18 @@ async function checkEnvelopeStatus() {
             const inboxLetter = {
                 id: replyId,
                 refId: letter.id,
+                fromTa: !!letter.replyTo,
                 originalContent: letter.content,
                 content: replyContent,
                 receivedTime: Date.now(),
+                timestamp: Date.now(),
                 isNew: true
             };
             envelopeData.inbox.push(inboxLetter);
+            if (letter.replyTo) {
+                const src = envelopeData.inbox.find(l => l.id === letter.replyTo);
+                if (src) src.gotReply = true;
+            }
             newReplyLetter = inboxLetter;
             changed = true;
             playSound('message');
@@ -229,6 +236,7 @@ function renderInboxList() {
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg>
                     ${letter.fromTa ? '来信' : '收到'} · ${date}
                     ${isNew ? '<span style="background:rgba(255,255,255,0.3);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">新</span>' : ''}
+                    ${letter.replied ? '<span style="background:rgba(255,255,255,0.22);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">已回信</span>' : ''}
                 </div>
                 <div class="env-stamp">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -305,6 +313,11 @@ window.viewEnvLetter = function(section, id) {
     document.getElementById('env-view-edit').style.display = 'none';
     document.getElementById('env-view-edit-btn').style.display = 'inline-flex';
     document.getElementById('env-view-save-btn').style.display = 'none';
+    const replyBtn = document.getElementById('env-view-reply-btn');
+    if (replyBtn) {
+        replyBtn.style.display = section === 'inbox' ? 'inline-flex' : 'none';
+        replyBtn.innerHTML = letter.replied ? '<i class="fas fa-paper-plane"></i> 再写一封' : '<i class="fas fa-paper-plane"></i> 回信';
+    }
     const origCtx = document.getElementById('env-view-original-ctx');
     const origText = document.getElementById('env-view-original-text');
     const origExpand = document.getElementById('env-view-original-expand');
@@ -383,6 +396,29 @@ window.openNewEnvelopeForm = function() {
     document.getElementById('envelope-input').value = '';
     document.getElementById('env-send-to-chat').checked = false;
     document.getElementById('env-compose-form').style.display = 'block';
+    replyToId = null;
+    const info = document.getElementById('env-reply-time-info');
+    if (info) info.textContent = '对方将在 10-24 小时内回信（8-12 句话）';
+};
+
+/* ---------- 给来信回信 ---------- */
+window.replyEnvLetter = function() {
+    const letters = envelopeData.inbox;
+    const letter = letters.find(l => l.id === editingEnvId);
+    if (!letter) return;
+    closeEnvViewModal();
+    openNewEnvelopeForm();
+    replyToId = letter.id;
+    document.getElementById('env-compose-title').textContent = '回一封信';
+    const quote = String(letter.content || '').split('\n').filter(Boolean).slice(0, 3)
+        .map(line => '> ' + (line.length > 30 ? line.slice(0, 30) + '…' : line)).join('\n');
+    const box = document.getElementById('envelope-input');
+    box.value = quote ? quote + '\n\n' : '';
+    box.placeholder = `写给「${(typeof settings !== 'undefined' && settings.partnerName) || '对方'}」…`;
+    const info2 = document.getElementById('env-reply-time-info');
+    if (info2) info2.textContent = '他收到回信后，大概 1-3 小时就会再写给你';
+    box.focus();
+    try { box.setSelectionRange(box.value.length, box.value.length); } catch (e) { }
 };
 
 window.cancelEnvelopeCompose = function() {
@@ -399,25 +435,35 @@ function handleSendEnvelope() {
     const text = document.getElementById('envelope-input').value.trim();
     if (!text) { showNotification('信件内容不能为空', 'warning'); return; }
 
+    const isReply = !!replyToId;
     const sendToChat = document.getElementById('env-send-to-chat').checked;
     if (sendToChat) {
-        addMessage({ id: Date.now(), sender: 'user', text: `【寄出的信】\n${text}`, timestamp: new Date(), status: 'sent', type: 'normal' });
+        addMessage({ id: Date.now(), sender: 'user', text: `${isReply ? '【回信】' : '【寄出的信】'}\n${text}`, timestamp: new Date(), status: 'sent', type: 'normal' });
     }
 
-    const minHours = 10, maxHours = 24;
+    const minHours = isReply ? 1 : 10, maxHours = isReply ? 3 : 24;
     const randomHours = Math.random() * (maxHours - minHours) + minHours;
     const replyTime = Date.now() + randomHours * 60 * 60 * 1000;
     const newId = 'env_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
     envelopeData.outbox.push({
         id: newId, content: text,
         sentTime: Date.now(), replyTime,
-        status: 'pending'
+        status: 'pending',
+        replyTo: isReply ? replyToId : ''
     });
+    if (isReply) {
+        const src = envelopeData.inbox.find(l => l.id === replyToId);
+        if (src) { src.replied = true; src.repliedAt = Date.now(); }
+    }
+    replyToId = null;
     saveEnvelopeData();
 
     cancelEnvelopeCompose();
     switchEnvTab('outbox');
-    showNotification(`信件已寄出，预计 ${Math.floor(randomHours)} 小时后收到回信 ✉️`, 'success');
+    renderEnvelopeLists();
+    showNotification(isReply
+        ? `回信已寄出，预计 ${Math.max(1, Math.floor(randomHours))} 小时后他会回你 ✉️`
+        : `信件已寄出，预计 ${Math.floor(randomHours)} 小时后收到回信 ✉️`, 'success');
 }
 
 /* ---------- 对方主动寄来的信（由 ta-letter.js 调用） ---------- */
