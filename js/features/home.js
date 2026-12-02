@@ -33,7 +33,6 @@
         { key: 'ledger', icon: 'fa-wallet', label: '记账', action: () => openTool('openLedger') },
         { key: 'period', icon: 'fa-droplet', label: '经期', action: () => openTool('openPeriod') },
         { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', action: () => openSurvey() },
-        { key: 'typewriter', icon: 'fa-keyboard', label: '打字机', action: () => openTypewriter() },
         { key: 'timegap', icon: 'fa-clock', label: '时差', action: () => openTimeGap() }
     ];
 
@@ -487,14 +486,6 @@
             window.TimeGap.open();
         } else {
             showNotification('时差还没加载好', 'warning', 2200);
-        }
-    }
-
-    function openTypewriter() {
-        if (window.Typewriter && typeof window.Typewriter.open === 'function') {
-            window.Typewriter.open();
-        } else {
-            showNotification('打字机还没加载好', 'warning', 2200);
         }
     }
 
