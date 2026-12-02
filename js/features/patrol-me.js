@@ -20,6 +20,14 @@
         lockSeconds: 30,
         pleaChance: 0.6          // 锁屏上求饶被放过的概率（只有一次机会）
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        bootChance: 'patrolMeBoot',
+        tickChance: 'patrolMeTick',
+        pleaPass: 'patrolMePlea',
+        ignoreAngry: 'patrolMeAngry',
+        lockChance: 'patrolMeLock',
+        pleaChance: 'patrolMeLockPlea'
+    });
 
     function key() {
         try { return getStorageKey('patrolMe'); } catch (e) { return 'patrolMe'; }

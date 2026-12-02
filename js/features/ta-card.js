@@ -18,6 +18,11 @@
         inMin: 100, inMax: 2000,    // 自建收入的默认金额区间
         outMin: 10, outMax: 300     // 自建支出的默认金额区间
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        tickChance: 'taCardTick',
+        inRate: 'taCardIn',
+        openRoll: 'taCardOpen'
+    });
 
     const DEFAULT_TAGS = {
         in: [

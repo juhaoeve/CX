@@ -25,6 +25,17 @@
         warnLockChance: 0.6,    // 生气之后再锁屏的概率
         warnLockSeconds: 30
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        warnChance: 'teaseWarn',
+        hitBackChance: 'teaseHitBack',
+        cleanAgreeChance: 'teaseCleanAgree',
+        softChance: 'teaseSoft',
+        taDodgeChance: 'teaseTaDodge',
+        meDodgeChance: 'teaseMeDodge',
+        warnIgnoreAngry: 'teaseIgnoreAngry',
+        warnIgnoreCountdown: 'teaseWarnCountdown',
+        warnLockChance: 'teaseWarnLock'
+    });
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({

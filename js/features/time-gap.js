@@ -2,13 +2,15 @@
  * time-gap.js —— 主页「时差」
  *
  * 只有一块表：他那边几点几分、几号星期几、这个点大概在做什么。
- * 时间每次打开随机（跟本地至少差 2 小时），不满意可以「换一个时间」。
+ * 时区只定一次（第一次随机，跟本地至少差 2 小时），存进 settings.partnerOffset 固定住；
+ * 想换只有「换一个时间」这一个入口。他的手机的时钟读的是同一个偏移。
  */
 (function () {
     'use strict';
 
     const WEEKS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     const DEFAULT_OFF = 60;
+    const MIN_GAP = 120;
 
     function partnerName() {
         try { return (typeof settings !== 'undefined' && settings.partnerName) || '他'; }
@@ -23,12 +25,6 @@
 
     function myOffset() {
         return -new Date().getTimezoneOffset();
-    }
-
-    function at(offMin) {
-        const now = new Date();
-        const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-        return new Date(utc + offMin * 60000);
     }
 
     function pad(n) {
@@ -54,23 +50,56 @@
         return '刚过零点';
     }
 
-    /* 他那边的时间每次打开随机，跟本地至少差 2 小时 */
-    function randomOff() {
+    /* ---------- 那个固定的偏移 ---------- */
+    function readOff() {
+        try {
+            if (typeof settings === 'undefined' || !settings) return null;
+            const v = Number(settings.partnerOffset);
+            if (isFinite(v) && Math.abs(v) <= 840) return v;
+        } catch (e) { }
+        return null;
+    }
+
+    function currentOff() {
+        const v = readOff();
+        return v === null ? DEFAULT_OFF : v;
+    }
+
+    function pickOff(avoid) {
         const mine = myOffset();
-        const pool = [];
+        let pool = [];
         for (let o = -720; o <= 840; o += 30) {
-            if (Math.abs(o - mine) >= 120) pool.push(o);
+            if (Math.abs(o - mine) >= MIN_GAP && o !== avoid) pool.push(o);
+        }
+        if (!pool.length) {
+            for (let o = -720; o <= 840; o += 30) if (o !== avoid) pool.push(o);
         }
         return pool.length ? pool[Math.floor(Math.random() * pool.length)] : DEFAULT_OFF;
+    }
+
+    function writeOff(v) {
+        try {
+            if (typeof settings === 'undefined' || !settings) return;
+            const n = Number(v);
+            if (!isFinite(n) || Math.abs(n) > 840) return;
+            settings.partnerOffset = n;
+            if (typeof saveData === 'function') saveData();
+            else if (typeof window.saveData === 'function') window.saveData();
+        } catch (e) { }
+    }
+
+    /* 把任意一个时刻换算到他那边 */
+    function shifted(ts) {
+        const d = (ts instanceof Date) ? new Date(ts.getTime()) : new Date(ts == null ? Date.now() : Number(ts));
+        return new Date(d.getTime() + d.getTimezoneOffset() * 60000 + currentOff() * 60000);
     }
 
     /* ---------- 面板 ---------- */
     let mask = null;
     let timer = null;
-    let off = DEFAULT_OFF;
 
     function bodyHTML() {
-        const now = at(off);
+        const now = shifted(Date.now());
         return `
             <div class="tg-face">
                 <div class="tg-who">他那边</div>
@@ -87,14 +116,14 @@
         if (body) body.innerHTML = bodyHTML();
     }
 
+    /* 换一次就存一次，下次进来还是这个点 */
     function reroll() {
-        off = randomOff();
+        writeOff(pickOff(currentOff()));
         paint();
     }
 
     function open() {
         if (mask) return;
-        off = randomOff();
         mask = document.createElement('div');
         mask.className = 'tg-mask';
         mask.innerHTML = `
@@ -125,9 +154,18 @@
         if (timer) { clearInterval(timer); timer = null; }
     }
 
+    /* 全站共用的一只表：他的手机、时差都读这里 */
+    window.PartnerClock = {
+        off: currentOff,
+        date: shifted,
+        hm(ts) { return hhmm(shifted(ts)); },
+        dayText(ts) { return dayText(shifted(ts)); },
+        set(v) { writeOff(v); paint(); }
+    };
+
     window.TimeGap = {
         open, close,
-        get off() { return off; },
-        set off(v) { off = Number(v) || 0; paint(); }
+        get off() { return currentOff(); },
+        set off(v) { writeOff(v); paint(); }
     };
 })();

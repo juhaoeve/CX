@@ -597,7 +597,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
 
         clearTimeout(S.connectingTimer);
 
-        if (!isPartner && Math.random() < 0.35) {
+        if (!isPartner && Math.random() < (typeof window.prob === 'function' ? window.prob('callNoAnswer', 0.35) : 0.35)) {
             const rejectDelay = 4000 + Math.random() * 8000;
             S.connectingTimer = setTimeout(() => {
                 if (!S.active) return;
@@ -667,7 +667,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         ov.classList.add('visible');
         clearTimeout(S.incomingTimer);
 
-        const autoRejectChance = 0.30;
+        const autoRejectChance = (typeof window.prob === 'function' ? window.prob('callMissed', 0.30) : 0.30);
         if (Math.random() < autoRejectChance) {
             const rejectDelay = 4000 + Math.random() * 6000;
             S.incomingTimer = setTimeout(() => {
@@ -699,7 +699,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         if (!S.enabled) return;
         const ms = (15 + Math.random() * 45) * 60 * 1000;
         S.randomCallTimer = setTimeout(() => {
-            if (S.enabled && !S.active && Math.random() < 0.25) showIncomingCall();
+            if (S.enabled && !S.active && Math.random() < (typeof window.prob === 'function' ? window.prob('callIn', 0.25) : 0.25)) showIncomingCall();
             scheduleRandomCall();
         }, ms);
     }

@@ -307,7 +307,9 @@ const loadData = async () => {
             localforage.getItem(getStorageKey('myStickerLibrary')),
             localforage.getItem(getStorageKey('customReplyGroups')),
             localforage.getItem(getStorageKey('customPokeGroups')),
-            localforage.getItem(getStorageKey('customStatusGroups'))
+            localforage.getItem(getStorageKey('customStatusGroups')),
+            localforage.getItem(getStorageKey('customMoods')),
+            localforage.getItem(getStorageKey('customFishing'))
         ]);
         const getVal = (index) => results[index].status === 'fulfilled' ? results[index].value : null;
 
@@ -332,8 +334,23 @@ const loadData = async () => {
         const savedReplyGroups = getVal(18);
         const savedPokeGroups = getVal(19);
         const savedStatusGroups = getVal(20);
+        const savedMoods = getVal(21);
+        const savedFishing = getVal(22);
 
         if (savedSettings) Object.assign(settings, savedSettings);
+
+        /* 他那边的时间：第一次进来定一个（跟本地至少差 2 小时），之后一直用这一个 */
+        if (!(typeof settings.partnerOffset === 'number' && isFinite(settings.partnerOffset))) {
+            (function () {
+                const mine = -new Date().getTimezoneOffset();
+                const pool = [];
+                for (let o = -720; o <= 840; o += 30) {
+                    if (Math.abs(o - mine) >= 120) pool.push(o);
+                }
+                settings.partnerOffset = pool.length ? pool[Math.floor(Math.random() * pool.length)] : 60;
+            })();
+            setTimeout(() => { try { if (typeof saveData === 'function') saveData(); } catch (e) { } }, 1500);
+        }
 
         if (settings.showPartnerNameInChat !== undefined) {
             showPartnerNameInChat = settings.showPartnerNameInChat;
@@ -396,6 +413,12 @@ const loadData = async () => {
         }
 
         if (savedCustomReplies) customReplies = savedCustomReplies;
+        /* 情绪 / 摸鱼：第一次进来给一批现成的，之后完全由你自己增删 */
+        const _seed = window.ExtraLib || {};
+        if (Array.isArray(savedMoods) && savedMoods.length) customMoods = savedMoods;
+        else customMoods = Array.isArray(_seed.DEFAULT_MOODS) ? _seed.DEFAULT_MOODS.slice() : [];
+        if (Array.isArray(savedFishing) && savedFishing.length) customFishing = savedFishing;
+        else customFishing = Array.isArray(_seed.DEFAULT_FISH) ? _seed.DEFAULT_FISH.slice() : [];
         if (savedReplyGroups) window.customReplyGroups = savedReplyGroups;
         if (savedPokeGroups) window.customPokeGroups = savedPokeGroups;
         if (savedStatusGroups) window.customStatusGroups = savedStatusGroups;
@@ -458,6 +481,8 @@ const LIBRARY_CONFIG = {
         title: "回复库管理",
         tabs: [
             { id: 'custom', name: '主字卡', mode: 'list' },
+            { id: 'mood', name: '情绪', mode: 'list' },
+            { id: 'fishing', name: '摸鱼', mode: 'list' },
             { id: 'emojis', name: 'Emoji', mode: 'grid' },
             { id: 'stickers', name: '表情库', mode: 'grid' }
         ]
@@ -592,6 +617,8 @@ const saveData = async () => {
         { key: 'customStatuses',         val: () => localforage.setItem(getStorageKey('customStatuses'), customStatuses) },
         { key: 'customMottos',           val: () => localforage.setItem(getStorageKey('customMottos'), customMottos) },
         { key: 'customIntros',           val: () => localforage.setItem(getStorageKey('customIntros'), customIntros) },
+        { key: 'customMoods',            val: () => localforage.setItem(getStorageKey('customMoods'), customMoods) },
+        { key: 'customFishing',          val: () => localforage.setItem(getStorageKey('customFishing'), customFishing) },
         { key: 'stickerLibrary',         val: () => localforage.setItem(getStorageKey('stickerLibrary'), stickerLibrary) },
         { key: 'myStickerLibrary',       val: () => localforage.setItem(getStorageKey('myStickerLibrary'), myStickerLibrary) },
         { key: 'customThemes',           val: () => localforage.setItem(`${APP_PREFIX}customThemes`, customThemes) },
@@ -959,6 +986,16 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         dateDivider.innerHTML = `<span>${displayDate}</span>`;
         fragment.appendChild(dateDivider);
         lastSenderRef.current = null;
+    }
+
+    if (msg.type === 'ghost') {
+        const ghostDiv = document.createElement('div');
+        ghostDiv.className = 'msg-ghost';
+        ghostDiv.dataset.id = msg.id;
+        ghostDiv.textContent = msg.hint || '他打了句什么，又删了';
+        fragment.appendChild(ghostDiv);
+        lastSenderRef.current = 'system';
+        return fragment;
     }
 
     if (msg.type === 'system') {
@@ -1698,6 +1735,40 @@ if (!isBatchMode && type === 'normal') {
             ro.observe(inputArea);
         })();
 
+        /* 正在输入挪到顶部状态栏：只看那只浮标的显隐，那些散在各处的开关不用动 */
+        (function () {
+            var wrap = document.getElementById('typing-indicator-wrapper');
+            var status = document.getElementById('partner-status');
+            if (!wrap || !status) return;
+            var labEl = document.getElementById('typing-indicator-label');
+
+            /* 名字就在旁边，状态栏里只留「正在输入」四个字；自定义过文案的按自定义走 */
+            var fixLabel = function () {
+                var custom = '';
+                try { custom = localStorage.getItem('tiSettings_customText') || ''; } catch (e) { }
+                if (custom) return;
+                if (labEl && labEl.textContent !== '正在输入') labEl.textContent = '正在输入';
+            };
+
+            var sync = function () {
+                var on = !!wrap.style.display && wrap.style.display !== 'none';
+                /* 他一开口打字，就算他回来了，红点当场收掉 */
+                if (on && status.classList.contains('is-away')
+                    && window.LeaveChat && typeof window.LeaveChat.cameBack === 'function') {
+                    try { window.LeaveChat.cameBack(); } catch (e) { }
+                }
+                status.classList.toggle('is-typing', on);
+                if (on) fixLabel();
+            };
+            sync();
+            if (typeof MutationObserver !== 'undefined') {
+                new MutationObserver(sync).observe(wrap, { attributes: true, attributeFilter: ['style'] });
+                if (labEl) {
+                    new MutationObserver(fixLabel).observe(labEl, { childList: true, characterData: true, subtree: true });
+                }
+            }
+        })();
+
         window.simulateReply = function() {
             function showTypingIndicator() {
                 if (!settings.typingIndicatorEnabled) return;
@@ -1726,13 +1797,16 @@ if (!isBatchMode && type === 'normal') {
                 _updateReadReceiptsDOM(); throttledSaveData();
             }
 
-if (Math.random() < 0.03) {
+if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke', 0.03) : 0.03)) {
                 // ── 对方拍一拍：调用提取的通用函数（同时供 /测试拍一拍 指令使用）──
                 if (typeof window._triggerPartnerPoke === 'function') window._triggerPartnerPoke();
                 return;
             }
 
-            const replyCount = Math.random() < 0.75 ? 1: (Math.random() < 0.95 ? 2: 3);
+            const _p = function (k, d) { return typeof window.prob === 'function' ? window.prob(k, d) : d; };
+            const replyCount = Math.random() < _p('chatExtra', 0.25)
+                ? (Math.random() < _p('chatThird', 0.05) ? 3 : 2)
+                : 1;
             if (!customReplies || customReplies.length === 0) {
                 showNotification('回复库为空，请先到「自定义回复」中添加内容', 'info', 3500);
                 return;
@@ -1788,11 +1862,11 @@ if (Math.random() < 0.03) {
                         if (raw) disabledStickerItems = new Set(JSON.parse(raw));
                     } catch (e) {}
                     const enabledStickerPool = (stickerLibrary || []).filter(s => !disabledStickerItems.has(s));
-                    const shouldSendSticker = enabledStickerPool.length > 0 && Math.random() < 0.2;
+                    const shouldSendSticker = enabledStickerPool.length > 0 && Math.random() < (typeof window.prob === 'function' ? window.prob('chatSticker', 0.2) : 0.2);
 
                     let finalText = replyText;
                     let separateEmoji = null;
-                    if (customEmojis && customEmojis.length > 0 && Math.random() < 0.2) {
+                    if (customEmojis && customEmojis.length > 0 && Math.random() < (typeof window.prob === 'function' ? window.prob('chatEmoji', 0.2) : 0.2)) {
                         const emoji = customEmojis[Math.floor(Math.random() * customEmojis.length)];
                         if (settings.emojiMixEnabled !== false) {
                             finalText = Math.random() < 0.5
@@ -1811,7 +1885,7 @@ if (Math.random() < 0.03) {
                         status: 'received',
                         favorited: false,
                         note: null,
-                        replyTo: (i === 0 && recentUserMsgs.length > 0 && Math.random() < 0.3)
+                        replyTo: (i === 0 && recentUserMsgs.length > 0 && Math.random() < _p('chatQuote', 0.3))
                             ? (function(){ const m = recentUserMsgs[Math.floor(Math.random() * recentUserMsgs.length)]; return { id: m.id, text: m.text, sender: m.sender }; })()
                             : null,
                         type: 'normal'

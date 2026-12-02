@@ -45,6 +45,15 @@
         cooldown: 8 * 60 * 1000
     };
     const CUSTOM_LIMIT = 8;
+    if (window.BindProb) window.BindProb(TA_BUY, {
+        bootChance: 'shopBuyBoot',
+        tickChance: 'shopBuyTick',
+        noteChance: 'shopTaNote'
+    });
+    if (window.BindProb) window.BindProb(TA_CART, {
+        lookChance: 'shopLookCart',
+        buyChance: 'shopBuyCart'
+    });
 
     let S = null;
     let screen = null;
@@ -453,11 +462,11 @@
             const g = { name: cur.name, emoji: cur.emoji, price: cur.price, id: cur.id, img: cur.img || '' };
             setTimeout(() => {
                 let note = '';
-                if (Math.random() < GIFT_NOTE_CHANCE) {
+                if (Math.random() < (typeof window.prob === 'function' ? window.prob('shopGiftNote', GIFT_NOTE_CHANCE) : GIFT_NOTE_CHANCE)) {
                     note = cardLine(60) || '';
                     if (note) taSays(note);
                 }
-                if (Math.random() < GIFT_KEEP_CHANCE) {
+                if (Math.random() < (typeof window.prob === 'function' ? window.prob('shopGiftKeep', GIFT_KEEP_CHANCE) : GIFT_KEEP_CHANCE)) {
                     try {
                         if (window.Treasure) {
                             window.Treasure.offer({
@@ -479,7 +488,7 @@
             closeSheet();
             sysMsg(`你跟「${partnerName()}」说：${pick(PAY_ASKS)}（${cur.name} ${money(price)}）`);
             render();
-            const ok = Math.random() < 0.6 && b.ta >= price;
+            const ok = Math.random() < (typeof window.prob === 'function' ? window.prob('shopPayMe', 0.6) : 0.6) && b.ta >= price;
             if (ok) {
                 setTimeout(() => {
                     if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('ta', -price);
@@ -814,7 +823,7 @@
         });
         S.orders = S.orders.slice(0, 20);
         save();
-        const note = (Math.random() < 0.8) ? cardLine(60) : '';
+        const note = (Math.random() < (typeof window.prob === 'function' ? window.prob('shopTaNote', 0.8) : 0.8)) ? cardLine(60) : '';
         taGift({ name: c.name, emoji: c.emoji || '🎁', price: Number(c.price), img: c.img }, note || '购物车里那件，我买了。');
         sysMsg(`「${partnerName()}」从你的购物车里买下了「${c.name}」，${money(c.price)}`);
         toast('他替你买了 ' + c.name);
@@ -857,7 +866,7 @@
         const pool = GOODS.filter(g => g.price <= b.ta);
         if (!pool.length) return null;
         const cheap = pool.filter(g => g.price <= 300);
-        const from = (cheap.length && Math.random() < 0.72) ? cheap : pool;
+        const from = (cheap.length && Math.random() < (typeof window.prob === 'function' ? window.prob('shopCheap', 0.72) : 0.72)) ? cheap : pool;
         return pick(from);
     }
 

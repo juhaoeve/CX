@@ -438,7 +438,7 @@
         // 同一条动态短时间只排一次
         if (!window.__mmReplyTimers) window.__mmReplyTimers = {};
         if (window.__mmReplyTimers[momentId]) return;
-        if (Math.random() > 0.55) return;
+        if (Math.random() > (typeof window.prob === 'function' ? window.prob('momentsReply', 0.55) : 0.55)) return;
         const delay = 45000 + Math.random() * 135000;
         window.__mmReplyTimers[momentId] = true;
         setTimeout(() => {
@@ -459,12 +459,12 @@
 
     function aiTick() {
         // 一、TA 自己发一条
-        if (autoPosted < AI_POST_MAX && Date.now() - lastAutoAt > AI_POST_CD && Math.random() < 0.18) {
+        if (autoPosted < AI_POST_MAX && Date.now() - lastAutoAt > AI_POST_CD && Math.random() < (typeof window.prob === 'function' ? window.prob('momentsPost', 0.18) : 0.18)) {
             taPost().catch(() => { });
             return;
         }
         // 二、给我还没被回过的动态 / 留言补一句
-        if (Math.random() < 0.16) {
+        if (Math.random() < (typeof window.prob === 'function' ? window.prob('momentsCatch', 0.16) : 0.16)) {
             const cand = moments.filter(needsReply).slice(0, 5);
             if (cand.length) {
                 const pick = cand[Math.floor(Math.random() * cand.length)];

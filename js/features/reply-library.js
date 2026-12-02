@@ -14,6 +14,12 @@ function _getGroupCtx(tab) {
         if (!window.customStatusGroups) window.customStatusGroups = [];
         return { groups: window.customStatusGroups, items: customStatuses, itemLabel: '状态' };
     }
+    if (tab === 'mood') {
+        return { groups: [], items: customMoods, itemLabel: '情绪' };
+    }
+    if (tab === 'fishing') {
+        return { groups: [], items: customFishing, itemLabel: '摸鱼' };
+    }
     // default: custom replies
     if (!window.customReplyGroups) window.customReplyGroups = [];
     return { groups: window.customReplyGroups, items: customReplies, itemLabel: '字卡' };
@@ -141,6 +147,10 @@ function _renderListContentOnly() {
     if (currentMajorTab === 'reply') {
         if (currentSubTab === 'custom') {
             itemsToRender = customReplies;
+        } else if (currentSubTab === 'mood') {
+            itemsToRender = customMoods;
+        } else if (currentSubTab === 'fishing') {
+            itemsToRender = customFishing;
         } else if (currentSubTab === 'emojis') {
             itemsToRender = CONSTANTS.REPLY_EMOJIS;
             renderType = 'emoji';
@@ -229,6 +239,10 @@ function renderReplyLibrary() {
     if (currentMajorTab === 'reply') {
         if (currentSubTab === 'custom') {
             itemsToRender = customReplies;
+        } else if (currentSubTab === 'mood') {
+            itemsToRender = customMoods;
+        } else if (currentSubTab === 'fishing') {
+            itemsToRender = customFishing;
         } else if (currentSubTab === 'emojis') {
             itemsToRender = CONSTANTS.REPLY_EMOJIS;
             renderType = 'emoji';
@@ -284,6 +298,28 @@ function _renderModernToolbar() {
     const addBtnLabel = (() => {
         if (!isMainCustom) return '新增';
         return '新增字卡';
+    })();
+
+    /* 情绪板块的开关：关掉以后，他发字卡不再挂情绪词 */
+    const moodSwitchHtml = (() => {
+        if (currentSubTab !== 'mood') return '';
+        const on = window.ExtraLib ? window.ExtraLib.moodOn() : true;
+        return `
+        <div id="rl-mood-switch" style="display:flex;align-items:center;gap:9px;padding:10px 15px;border-bottom:1px solid var(--border-color);">
+            <span style="font-size:12.5px;color:var(--text-primary);font-weight:600;">让他带情绪说话</span>
+            <span style="font-size:11px;color:var(--text-secondary);flex:1;min-width:0;line-height:1.5;">关掉就只是干巴巴一句字卡</span>
+            <button id="rl-mood-toggle" data-on="${on ? 1 : 0}" style="
+                width:42px;height:24px;border-radius:99px;border:none;flex-shrink:0;cursor:pointer;
+                background:${on ? 'var(--accent-color)' : 'rgba(0,0,0,.14)'};
+                position:relative;transition:background .18s;
+            ">
+                <i style="
+                    position:absolute;top:3px;left:${on ? '21px' : '3px'};
+                    width:18px;height:18px;border-radius:50%;background:#fff;
+                    box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .18s;
+                "></i>
+            </button>
+        </div>`;
     })();
 
     let groupFilterHtml = '';
@@ -432,6 +468,8 @@ function _renderModernToolbar() {
             </button>
         </div>` : ''}
 
+        ${moodSwitchHtml}
+
         ${groupFilterHtml}
 
         ${batchActionsHtml}
@@ -471,6 +509,17 @@ function _renderModernToolbar() {
     }
 
     if (hasGroupSupport) toolbar.querySelector('#tb-groups-btn')?.addEventListener('click', _showGroupManager);
+
+    const moodToggle = toolbar.querySelector('#rl-mood-toggle');
+    if (moodToggle) {
+        moodToggle.onclick = () => {
+            if (!window.ExtraLib) return;
+            const on = moodToggle.dataset.on !== '1';
+            window.ExtraLib.setMoodOn(on);
+            renderReplyLibrary();
+            showNotification(on ? '他会带着情绪说话了' : '情绪关掉了', 'success');
+        };
+    }
     const tbBatch = toolbar.querySelector('#tb-batch-btn');
     if (tbBatch) {
         tbBatch.onclick = () => {
@@ -803,6 +852,8 @@ function _renderAtmosphereList(list, items) {
         statuses: new Map(customStatuses.map((r,i) => [r, i])),
         mottos:   new Map(customMottos.map((r,i)   => [r, i])),
         intros:   new Map(customIntros.map((r,i)   => [r, i])),
+        mood:     new Map(customMoods.map((r,i)    => [r, i])),
+        fishing:  new Map(customFishing.map((r,i)  => [r, i])),
     };
     const frag = document.createDocumentFragment();
     items.forEach((item, idx) => {
@@ -1348,6 +1399,8 @@ function deleteItem(index) {
     else if (currentSubTab === 'statuses') customStatuses.splice(index, 1);
     else if (currentSubTab === 'mottos') customMottos.splice(index, 1);
     else if (currentSubTab === 'intros') customIntros.splice(index, 1);
+    else if (currentSubTab === 'mood') customMoods.splice(index, 1);
+    else if (currentSubTab === 'fishing') customFishing.splice(index, 1);
     if (item && ctx.groups) {
         ctx.groups.forEach(g => { if (g.items) g.items = g.items.filter(t => t !== item); });
     }
@@ -1381,6 +1434,8 @@ function editItem(index, oldText) {
     else if (currentSubTab === 'statuses') customStatuses[index] = newText.trim();
     else if (currentSubTab === 'mottos') customMottos[index] = newText.trim();
     else if (currentSubTab === 'intros') customIntros[index] = newText.trim();
+    else if (currentSubTab === 'mood') customMoods[index] = newText.trim();
+    else if (currentSubTab === 'fishing') customFishing[index] = newText.trim();
     throttledSaveData();
     renderReplyLibrary();
 }
@@ -2146,11 +2201,17 @@ function _showBatchAddDialog() {
                 ? customPokes.some(r => normalizeStringStrict(r) === norm)
                 : currentSubTab === 'statuses'
                 ? customStatuses.some(r => normalizeStringStrict(r) === norm)
+                : currentSubTab === 'mood'
+                ? customMoods.some(r => normalizeStringStrict(r) === norm)
+                : currentSubTab === 'fishing'
+                ? customFishing.some(r => normalizeStringStrict(r) === norm)
                 : false;
             if (isDup) { skipped++; return; }
             if (currentSubTab === 'custom') { customReplies.push(val); newItems.push(val); }
             else if (currentSubTab === 'pokes') { customPokes.push(val); newItems.push(val); }
             else if (currentSubTab === 'statuses') { customStatuses.push(val); newItems.push(val); }
+            else if (currentSubTab === 'mood') { customMoods.push(val); newItems.push(val); }
+            else if (currentSubTab === 'fishing') { customFishing.push(val); newItems.push(val); }
             else if (currentSubTab === 'mottos') customMottos.push(val);
             added++;
         });
@@ -2298,7 +2359,8 @@ function initReplyLibraryListeners() {
                 }
                 return;
             }
-            if (currentSubTab === 'custom' || currentSubTab === 'pokes' || currentSubTab === 'statuses') {
+            if (currentSubTab === 'custom' || currentSubTab === 'pokes' || currentSubTab === 'statuses'
+                || currentSubTab === 'mood' || currentSubTab === 'fishing') {
                 _showBatchAddDialog(); return;
             }
             let input;
@@ -2331,7 +2393,7 @@ function initReplyLibraryListeners() {
 }
 
 function getCategoryName(tabId) {
-    return { custom: '回复', pokes: '拍一拍', statuses: '状态', mottos: '格言', intros: '开场语' }[tabId] || '内容';
+    return { custom: '回复', pokes: '拍一拍', statuses: '状态', mottos: '格言', intros: '开场语', mood: '情绪', fishing: '摸鱼' }[tabId] || '内容';
 }
 
 function updateTabUI() {

@@ -20,6 +20,15 @@
         taBegChance: 0.45,     // TA 头上挂了牌之后，主动求饶的概率
         banSeconds: 30
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        taThrowBack: 'ycTaThrowBack',
+        taAutoThrow: 'ycTaAutoThrow',
+        taBanChance: 'ycTaBan',
+        apologizeChance: 'ycApologize',
+        cuteChance: 'ycCute',
+        forgiveChance: 'ycForgive',
+        taBegChance: 'ycTaBeg'
+    });
 
     const MAX_CARDS = 3;
 

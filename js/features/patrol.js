@@ -381,6 +381,12 @@
     ];
 
     const SELF_CFG = { every: 9 * 60 * 1000, chance: 0.10, cooldown: 20 * 60 * 1000 };
+    if (window.BindProb) {
+        window.BindProb(SELF_CFG, { chance: 'patrolSelfState' });
+        window.BindProb(SLEEP.wake, { accept: 'patrolWakeAccept' });
+        window.BindProb(SLEEP.sleep, { accept: 'patrolSleepAccept' });
+        window.BindProb(SLEEP.meal, { accept: 'patrolMealAccept' });
+    }
 
     function selfStateKey() {
         try { return getStorageKey('taSelfState'); } catch (e) { return 'taSelfState'; }

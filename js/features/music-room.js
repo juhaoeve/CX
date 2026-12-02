@@ -228,7 +228,7 @@
     function startAuto() {
         stopAuto();
         timer = setInterval(() => {
-            if (Math.random() < 0.6) spawn(pickPartnerLine(), 'ta');
+            if (Math.random() < (typeof window.prob === 'function' ? window.prob('musicTaLine', 0.6) : 0.6)) spawn(pickPartnerLine(), 'ta');
         }, 4200);
     }
 

@@ -18,6 +18,12 @@
         newReplyChance: 0.5,      // 我主动寄出去之后，他回信的概率
         maxMails: 60
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        bootChance: 'mailBoot',
+        tickChance: 'mailTick',
+        replyBackChance: 'mailBack',
+        newReplyChance: 'mailNew'
+    });
 
     const SUBJECTS = [
         '今天想你了', '你睡了吗', '刚看到一只很像你的猫', '周末有空吗',
@@ -534,7 +540,7 @@
         sysMsg(`你给「${m.fromName}」回了邮件：${m.subject}`);
         render();
 
-        if (Math.random() < CFG.replyBackChance) {
+        if (Math.random() < (typeof window.prob === 'function' ? window.prob('mailBack', CFG.replyBackChance) : CFG.replyBackChance)) {
             const delay = 15000 + Math.random() * 30000;
             queueReply({
                 boxId: (S.boxes.find(b => b.id === 'me') || S.boxes[0] || {}).id,
@@ -757,7 +763,7 @@
             if (window.Treasure) window.Treasure.offer({ kind: 'letter', title: '一封邮件 · ' + (subj || '无题'), text: body });
         } catch (e) { }
 
-        if (Math.random() < CFG.newReplyChance) {
+        if (Math.random() < (typeof window.prob === 'function' ? window.prob('mailNew', CFG.newReplyChance) : CFG.newReplyChance)) {
             const delay = 60000 + Math.random() * 120000;
             setTimeout(() => {
                 load();

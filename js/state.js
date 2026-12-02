@@ -29,7 +29,9 @@
         let customPokeGroups = [];
         let customStatusGroups = [];
         let customMottos = [];
-        let customIntros = []; 
+        let customIntros = [];
+        let customMoods = [];      // 回复库 → 情绪
+        let customFishing = [];    // 回复库 → 摸鱼
         let currentMajorTab = 'reply'; 
         let currentSubTab = 'custom';  
         let currentReplyTab = 'custom';

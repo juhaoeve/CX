@@ -349,7 +349,7 @@
         // 对方决定收下还是退回
         setTimeout(() => {
             const msg = findMsg(msgId);
-            const accept = Math.random() < 0.72;
+            const accept = Math.random() < (typeof window.prob === 'function' ? window.prob('walletAccept', 0.72) : 0.72);
             const bal2 = getBal();
             if (accept) {
                 bal2.ta = round2(bal2.ta + amt);

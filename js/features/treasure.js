@@ -18,6 +18,12 @@
         askAgreeChance: 0.55,   // 长按 → 跟他商量，他同意的概率
         findOutChance: 0.55     // 直接删，他发现的概率
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        photoChance: 'treasurePhoto',
+        letterChance: 'treasureLetter',
+        askAgreeChance: 'treasureAsk',
+        findOutChance: 'treasureFind'
+    });
 
     let S = null;
     let screen = null;

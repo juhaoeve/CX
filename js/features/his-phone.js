@@ -3,7 +3,7 @@
  *
  * 一台摆在你面前的手机：先过锁屏（随机四位数字，他设的），
  * 进去以后是反过来的一屏聊天——他在右、我在左，历史记录一条不少；
- * 他只能从字卡里挑一句发出来，偶尔前面会挂一个 ×（没发送成功）。
+ * 他只能从字卡里挑一句发出来，偶尔前面会挂一个「!」（没发送成功，只留十分钟）。
  * 主屏上还有「宝贝」。
  */
 (function () {
@@ -11,11 +11,14 @@
 
     const STORE_NAME = 'hisPhone';
     const FAIL_CHANCE = 0.14;        // 发出去但没送到
+    const FAIL_TTL = 10 * 60 * 1000; // 没发出去的那条只留十分钟，不进历史记录
     const ASK_COOLDOWN = 20 * 1000;  // 问一次「要查手机」的冷却
     const RESET_COOLDOWN = 25 * 1000; // 求他换密码的冷却
     const RESET_AGREE = 0.55;        // 他愿意把密码换成你推荐的那串
     const MAX_MSGS = 400;            // 聊天里最多铺这么多条
     const CARDS_PER_PAGE = 15;       // 字卡一页 3 列 × 5 行，跟聊天里的「翻转」一样
+    const FISH_TICK = 45 * 1000;     // 每隔这么久看一眼他是不是又在走神
+    const FISH_MAX = 60;             // 摸鱼记录最多留这么多条
 
     let S = null;                    // { pin, peeked, seenAt, askedAt, resetAt, failed: [], notes: [] }
     let screen = null;
@@ -24,6 +27,7 @@
     let buf = '';                    // 正在按的密码
     let clockTimer = null;
     let refreshTimer = null;
+    let fishTimer = null;
     let cardPage = 0;                // 字卡翻到第几页
     let resetMode = false;           // 正在推荐一个新密码
     let curNote = '';                // 正在看的备忘录
@@ -66,7 +70,13 @@
                 t: String(n.t || '').slice(0, 40),
                 b: String(n.b || '').slice(0, 600),
                 at: Number(n.at || Date.now())
-            })) : seedNotes()
+            })) : seedNotes(),
+            fish: Array.isArray(raw.fish) ? raw.fish.filter(f => f && f.text).map(f => ({
+                id: String(f.id || ('f' + Math.random().toString(36).slice(2, 8))),
+                text: String(f.text || '').slice(0, 120),
+                ts: Number(f.ts || Date.now())
+            })).slice(0, FISH_MAX) : [],
+            fishOn: raw.fishOn === false ? false : true
         };
         save();
         return S;
@@ -112,13 +122,68 @@
         if (typeof window.showNotification === 'function') window.showNotification(text, 'info', 2000);
     }
 
+    /* 概率：对外那张表里有就用表里的，没有就用这里的默认值 */
+    function p(key, def) {
+        try { return (typeof window.prob === 'function') ? window.prob(key, def) : def; }
+        catch (e) { return def; }
+    }
+
+    function moodLib() {
+        try { return (window.ExtraLib && window.ExtraLib.moods()) || []; } catch (e) { return []; }
+    }
+
+    function moodOn() {
+        try { return window.ExtraLib ? window.ExtraLib.moodOn() : true; } catch (e) { return true; }
+    }
+
+    function hashOf(s) {
+        let h = 2166136261;
+        const t = String(s);
+        for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; }
+        return h >>> 0;
+    }
+
+    /* 一句字卡挂哪个情绪：发的时候定过就用定的，老消息按 id 掷一次骰子（每次渲染结果一致） */
+    function moodFor(m) {
+        if (!moodOn()) return '';
+        const lib = moodLib();
+        if (!lib.length) return '';
+        if (typeof m.mood === 'string' && m.mood) return m.mood;
+        const key = 'mood:' + String(m.id || (m.timestamp ? new Date(m.timestamp).getTime() : ''));
+        const h = hashOf(key);
+        if ((h % 1000) / 1000 >= p('hpMood', 0.45)) return '';
+        return lib[h % lib.length];
+    }
+
+    function rollMood() {
+        if (!moodOn()) return '';
+        const lib = moodLib();
+        if (!lib.length) return '';
+        if (Math.random() >= p('hpMood', 0.45)) return '';
+        return lib[Math.floor(Math.random() * lib.length)];
+    }
+
+    function fishLib() {
+        try { return (window.ExtraLib && window.ExtraLib.fish()) || []; } catch (e) { return []; }
+    }
+
+    /* 他那边的时间：跟主页「时差」读同一个偏移，不各走各的 */
+    function hisDate(ts) {
+        try {
+            if (window.PartnerClock && typeof window.PartnerClock.date === 'function') {
+                return window.PartnerClock.date(ts);
+            }
+        } catch (e) { }
+        return new Date(ts == null ? Date.now() : ts);
+    }
+
     function timeText(ts) {
-        const d = new Date(ts);
+        const d = hisDate(ts);
         return pad(d.getHours()) + ':' + pad(d.getMinutes());
     }
 
     function dateText() {
-        const d = new Date();
+        const d = hisDate(Date.now());
         const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
         return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + wd;
     }
@@ -153,20 +218,29 @@
             if (!m) return;
             if (m.type === 'system' || m.sender === 'system' || m.sender == null) return;
             const ts = new Date(m.timestamp).getTime() || 0;
+            const isTa = m.sender !== 'user';
             out.push({
-                side: m.sender === 'user' ? 'me' : 'ta',
+                side: isTa ? 'ta' : 'me',
                 ts: ts,
                 text: summaryOf(m),
                 img: (!m.recalled && m.image) ? m.image : '',
                 recalled: !!m.recalled,
-                failed: false
+                failed: false,
+                mood: (isTa && !m.recalled && !m.image) ? moodFor(m) : ''
             });
         });
         (S.failed || []).forEach((f) => {
-            out.push({ side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true });
+            out.push({ id: String(f.id || ''), side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true });
         });
+        /* 没发出去的不算聊天记录：过一阵就自己消失 */
+        const cutoff = Date.now() - FAIL_TTL;
+        const fresh = (S.failed || []).filter(f => f && Number(f.ts || 0) > cutoff);
+        if (fresh.length !== (S.failed || []).length) {
+            S.failed = fresh;
+            save();
+        }
         out.sort((a, b) => a.ts - b.ts);
-        return out;
+        return out.filter(e => !e.failed || Number(e.ts || 0) > cutoff);
     }
 
     function unreadCount() {
@@ -220,6 +294,12 @@
             badge.textContent = n > 99 ? '99+' : String(n);
             badge.style.display = n > 0 ? 'flex' : 'none';
         }
+        const fb = screen.querySelector('#hp-badge-fish');
+        if (fb) {
+            const n = fishToday();
+            fb.textContent = n > 99 ? '99+' : String(n);
+            fb.style.display = n > 0 ? 'flex' : 'none';
+        }
     }
 
     function renderChat(keepScroll) {
@@ -250,8 +330,8 @@
             html += `<div class="hp-row is-${who}${e.failed ? ' is-failed' : ''}">
                 ${who === 'me' ? ava : ''}
                 <div class="hp-bwrap">
-                    ${e.failed ? '<i class="hp-fail">×</i>' : ''}
-                    <div class="hp-bubble${e.recalled ? ' is-recalled' : ''}${(e.img && !e.text) ? ' is-photo' : ''}">${body}</div>
+                    ${e.failed ? `<i class="hp-fail" data-fail="${esc(e.id || '')}" title="没发出去，点一下清掉">!</i>` : ''}
+                    <div class="hp-bubble${e.recalled ? ' is-recalled' : ''}${(e.img && !e.text) ? ' is-photo' : ''}">${body}${e.mood ? `<span class="hp-mood">${esc(e.mood)}</span>` : ''}</div>
                 </div>
                 ${who === 'ta' ? ava : ''}
             </div>`;
@@ -319,9 +399,138 @@
         renderCards();
     }
 
+    /* ---------- 摸鱼 ---------- */
+    function sameDay(a, b) {
+        const da = hisDate(a), db = hisDate(b);
+        return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+    }
+
+    function fishToday() {
+        const now = Date.now();
+        return (S && S.fish ? S.fish : []).filter(f => sameDay(f.ts, now)).length;
+    }
+
+    function fishDayLabel(ts) {
+        if (sameDay(ts, Date.now())) return '今天';
+        if (sameDay(ts, Date.now() - 86400000)) return '昨天';
+        const d = hisDate(ts);
+        return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    }
+
+    function addFish(line) {
+        if (!S) return;
+        const lib = fishLib();
+        const text = line || (lib.length ? lib[Math.floor(Math.random() * lib.length)] : '走神了一会儿');
+        S.fish.unshift({ id: 'f' + Date.now().toString(36), text: String(text).slice(0, 120), ts: Date.now() });
+        S.fish = S.fish.slice(0, FISH_MAX);
+        save();
+        if (view === 'fish') renderFish();
+        renderHome();
+    }
+
+    function maybeFish() {
+        if (!S || S.fishOn === false) return;
+        if (Math.random() >= p('hpFish', 0.25)) return;
+        addFish('');
+    }
+
+    function renderFish() {
+        if (!screen) return;
+        const list = screen.querySelector('#hp-fish-list');
+        if (!list) return;
+        const all = (S.fish || []).slice().sort((a, b) => b.ts - a.ts);
+        const cnt = screen.querySelector('#hp-fish-count');
+        if (cnt) cnt.textContent = all.length ? ('今天 ' + fishToday() + ' 次 · 一共 ' + all.length + ' 次') : '他今天走神几次';
+        const sw = screen.querySelector('#hp-fish-auto');
+        if (sw) {
+            const on = S.fishOn !== false;
+            sw.classList.toggle('is-on', on);
+            sw.innerHTML = `<i class="fas fa-circle-dot"></i> 自动摸鱼 ${on ? '开' : '关'}`;
+        }
+        if (!all.length) {
+            list.innerHTML = '<div class="hp-empty">他今天还没摸鱼。<br>你可以让他摸一会儿。</div>';
+            return;
+        }
+        list.innerHTML = all.map(f => `<div class="hp-fish-row">
+            <span class="hp-fish-time">${timeText(f.ts)}</span>
+            <span class="hp-fish-text">${esc(f.text)}</span>
+            <em class="hp-fish-day">${fishDayLabel(f.ts)}</em>
+        </div>`).join('');
+        list.scrollTop = 0;
+    }
+
+    /* ---------- 概率 ---------- */
+    function pctText(v) { return Math.round(Number(v) * 100) + '%'; }
+
+    function renderProb() {
+        if (!screen) return;
+        const body = screen.querySelector('#hp-prob-body');
+        if (!body) return;
+        const list = (window.ExtraLib && window.ExtraLib.PROBS) || [];
+        if (!list.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
+        const bar = screen.querySelector('#hp-prob-bar');
+        const ttl = screen.querySelector('#hp-prob .hp-chat-title span');
+        if (ttl) ttl.textContent = '共 ' + list.length + ' 项';
+        let html = '';
+        let group = '';
+        let gi = -1;
+        const chips = [];
+        list.forEach((p) => {
+            if (p.g !== group) {
+                if (group) html += '</div>';
+                group = p.g;
+                gi++;
+                chips.push(group);
+                html += `<div class="hp-prob-group" data-pg="${gi}"><div class="hp-prob-gname">${esc(p.g)}</div>`;
+            }
+            const v = (window.ExtraLib ? window.ExtraLib.prob(p.k, p.d) : p.d);
+            const custom = (() => {
+                try { return !!(settings.prob && settings.prob[p.k] != null); } catch (e) { return false; }
+            })();
+            html += `<div class="hp-prob-row">
+                <span class="hp-prob-main">
+                    <b class="hp-prob-name">${esc(p.n)}</b>
+                    <span class="hp-prob-desc">${esc(p.t || '')}</span>
+                </span>
+                <span class="hp-prob-ctl">
+                    <button data-prob="${esc(p.k)}" data-step="-1" title="少一点">−</button>
+                    <b class="hp-prob-val${custom ? ' is-custom' : ''}">${pctText(v)}</b>
+                    <button data-prob="${esc(p.k)}" data-step="1" title="多一点">+</button>
+                </span>
+            </div>`;
+        });
+        if (group) html += '</div>';
+        body.innerHTML = html;
+        body.scrollTop = 0;
+        if (bar) {
+            bar.innerHTML = '<div class="hp-prob-chips">' + chips.map((g, i) =>
+                `<button class="hp-prob-chip" data-pgto="${i}">${esc(g)}</button>`
+            ).join('') + '</div>';
+        }
+    }
+
+    function stepProb(key, dir) {
+        if (!window.ExtraLib) return;
+        const item = (window.ExtraLib.PROBS || []).find(p => p.k === key);
+        if (!item) return;
+        const cur = window.ExtraLib.prob(key, item.d);
+        let next = Math.round((cur + (Number(dir) || 0) * 0.05) * 100) / 100;
+        next = Math.max(0, Math.min(1, next));
+        if (next === cur) return;
+        window.ExtraLib.setProb(key, next);
+        /* 只改这一格，别整页重画（不然滚动位置会跳回顶上） */
+        const btn = screen && screen.querySelector('[data-prob="' + key + '"][data-step="1"]');
+        const row = btn ? btn.closest('.hp-prob-row') : null;
+        const val = row ? row.querySelector('.hp-prob-val') : null;
+        if (val) {
+            val.textContent = pctText(next);
+            val.classList.add('is-custom');
+        }
+    }
+
     /* ---------- 备忘录 ---------- */
     function noteDate(ts) {
-        const d = new Date(ts);
+        const d = hisDate(ts);
         return (d.getMonth() + 1) + '月' + d.getDate() + '日';
     }
 
@@ -404,8 +613,12 @@
 
     /* ---------- 相册 ---------- */
     let albumManual = [];            // 我自己塞进他相册的照片（IndexedDB）
+    let albumPick = {};              // 聊天照片他收没收：'m<msgId>' → 1 / 0（只掷一次，结果固定）
     let albumLoaded = false;
     let curPhoto = '';
+    let albumSel = null;             // 非 null 就是在多选：Set 里是选中的照片 id
+
+    const ALBUM_PICK_CHANCE = 0.55;  // 你在聊天里发的照片，他大概收一半
 
     function lfStore() {
         try { return typeof localforage !== 'undefined' ? localforage : null; } catch (e) { return null; }
@@ -419,7 +632,17 @@
         const store = lfStore();
         if (!store) { albumLoaded = true; return Promise.resolve(); }
         return store.getItem(albumKey()).then((v) => {
-            albumManual = Array.isArray(v) ? v.filter(p => p && p.src) : [];
+            if (Array.isArray(v)) {
+                /* 旧数据：整份都是手工加的 */
+                albumManual = v.filter(p => p && p.src);
+                albumPick = {};
+            } else if (v && typeof v === 'object') {
+                albumManual = Array.isArray(v.manual) ? v.manual.filter(p => p && p.src) : [];
+                albumPick = (v.pick && typeof v.pick === 'object') ? v.pick : {};
+            } else {
+                albumManual = [];
+                albumPick = {};
+            }
             albumLoaded = true;
         }).catch(() => { albumLoaded = true; });
     }
@@ -427,18 +650,38 @@
     function saveAlbum() {
         const store = lfStore();
         if (!store) return;
-        try { store.setItem(albumKey(), albumManual); } catch (e) { }
+        try { store.setItem(albumKey(), { manual: albumManual, pick: albumPick }); } catch (e) { }
     }
 
-    /* 他相册里的照片 = 我在聊天里发给他的 + 我自己加进去的 */
+    /* 每张聊天照片只掷一次骰子：他可能收，也可能随手划过去 */
+    function syncAlbumPicks() {
+        if (!albumLoaded) return;
+        const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
+        let changed = false;
+        list.forEach((m) => {
+            if (!m || m.recalled || !m.image) return;
+            if (m.sender !== 'user') return;
+            const id = 'm' + String(m.id);
+            if (albumPick[id] === undefined) {
+                albumPick[id] = Math.random() < p('hpAlbum', ALBUM_PICK_CHANCE) ? 1 : 0;
+                changed = true;
+            }
+        });
+        if (changed) saveAlbum();
+    }
+
+    /* 他相册里的照片 = 他从聊天里收下的 + 我自己加进去的 */
     function albumPhotos() {
+        syncAlbumPicks();
         const out = [];
         const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
         list.forEach((m) => {
             if (!m || m.recalled || !m.image) return;
             if (m.sender !== 'user') return;
+            const id = 'm' + String(m.id);
+            if (albumPick[id] !== 1) return;
             out.push({
-                id: 'm' + String(m.id),
+                id: id,
                 src: m.image,
                 ts: new Date(m.timestamp).getTime() || 0,
                 auto: true
@@ -452,13 +695,32 @@
     }
 
     function photoDate(ts) {
-        const d = new Date(ts);
+        const d = hisDate(ts);
         return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     }
 
-    function gridHTML(photos, attr) {
-        if (!photos.length) return '<div class="hp-empty">相册还是空的。<br>聊天里发的照片会自己收进来。</div>';
-        return photos.map(p => `<button class="hp-album-cell" data-${attr}="${esc(p.id)}"><img src="${esc(p.src)}" alt="" loading="lazy"></button>`).join('');
+    function gridHTML(photos, attr, sel) {
+        if (!photos.length) return '<div class="hp-empty">相册还是空的。<br>你发的照片，他会挑着收几张。</div>';
+        return photos.map(p => {
+            const picked = !!(sel && sel.has(p.id));
+            return `<button class="hp-album-cell${picked ? ' is-picked' : ''}" data-${attr}="${esc(p.id)}"><img src="${esc(p.src)}" alt="" loading="lazy">${sel ? '<i class="hp-album-check"></i>' : ''}</button>`;
+        }).join('');
+    }
+
+    /* 读不出来的照片留个灰格子，不要让整格空着 */
+    function bindImgErrors(box) {
+        if (!box) return;
+        box.querySelectorAll('img').forEach((img) => {
+            const cell = img.closest('.hp-album-cell');
+            const mark = () => { if (cell) cell.classList.add('is-broken'); };
+            const unmark = () => { if (cell) cell.classList.remove('is-broken'); };
+            img.addEventListener('error', mark);
+            img.addEventListener('load', unmark);
+            /* 已经加载失败的图不会再触发 error */
+            if (img.complete && img.naturalWidth === 0) mark();
+            /* 坏掉的数据一直卡在加载中，也要给个交代 */
+            setTimeout(() => { if (!img.naturalWidth) mark(); }, 4000);
+        });
     }
 
     function renderAlbum() {
@@ -467,8 +729,75 @@
         if (!box) return;
         const photos = albumPhotos();
         const cnt = screen.querySelector('#hp-album-count');
-        if (cnt) cnt.textContent = photos.length ? photos.length + ' 张 · 他收着的' : '他收着的照片';
-        box.innerHTML = gridHTML(photos, 'photo');
+        if (cnt) {
+            cnt.textContent = albumSel
+                ? (albumSel.size ? '已选 ' + albumSel.size + ' 张' : '点照片选')
+                : (photos.length ? photos.length + ' 张 · 他收着的' : '他收着的照片');
+        }
+        const sec = screen.querySelector('#hp-album');
+        if (sec) sec.classList.toggle('is-selecting', !!albumSel);
+        const btn = screen.querySelector('#hp-album-select');
+        if (btn) btn.classList.toggle('is-on', !!albumSel);
+        const ops = screen.querySelector('#hp-album-ops');
+        if (ops) ops.classList.toggle('is-on', !!albumSel);
+        box.innerHTML = gridHTML(photos, 'photo', albumSel);
+        bindImgErrors(box);
+    }
+
+    /* ---------- 相册：删除 / 批量删除 ---------- */
+    function removePhotoById(id) {
+        const key = String(id);
+        if (key.charAt(0) === 'm') {
+            /* 从聊天里收下的照片：写个 0，他以后也不再收这张 */
+            albumPick[key] = 0;
+        } else {
+            albumManual = albumManual.filter(p => String(p.id) !== key);
+        }
+    }
+
+    function toggleAlbumSelect(force) {
+        if (force === false) albumSel = null;
+        else albumSel = albumSel ? null : new Set();
+        closeAlbumConfirm();
+        renderAlbum();
+    }
+
+    function albumPickCell(id) {
+        if (!albumSel) return;
+        if (albumSel.has(id)) albumSel.delete(id);
+        else albumSel.add(id);
+        renderAlbum();
+    }
+
+    function albumSelectAll() {
+        if (!albumSel) return;
+        const all = albumPhotos().map(p => p.id);
+        albumSel = (albumSel.size === all.length && all.length) ? new Set() : new Set(all);
+        renderAlbum();
+    }
+
+    function askAlbumDelete() {
+        if (!albumSel || !albumSel.size) return;
+        const tip = screen.querySelector('#hp-album-tip');
+        if (tip) tip.textContent = '删掉这 ' + albumSel.size + ' 张？';
+        const box = screen.querySelector('#hp-album-confirm');
+        if (box) box.classList.add('is-on');
+    }
+
+    function closeAlbumConfirm() {
+        const box = screen && screen.querySelector('#hp-album-confirm');
+        if (box) box.classList.remove('is-on');
+    }
+
+    function doAlbumDelete() {
+        if (!albumSel || !albumSel.size) { closeAlbumConfirm(); return; }
+        const ids = Array.from(albumSel);
+        ids.forEach(removePhotoById);
+        saveAlbum();
+        albumSel = null;
+        closeAlbumConfirm();
+        renderAlbum();
+        notify('删掉了 ' + ids.length + ' 张');
     }
 
     function renderPickPhoto() {
@@ -479,6 +808,7 @@
         box.innerHTML = photos.length
             ? gridHTML(photos, 'sendphoto')
             : '<div class="hp-empty">他相册里还没有照片。</div>';
+        bindImgErrors(box);
     }
 
     function openPhoto(id) {
@@ -490,7 +820,7 @@
         if (img) img.src = p.src;
         if (date) date.textContent = photoDate(p.ts);
         const del = screen.querySelector('#hp-photo-del');
-        if (del) del.style.visibility = p.auto ? 'hidden' : 'visible';
+        if (del) del.style.visibility = 'visible';
         const view = screen.querySelector('#hp-photo');
         if (view) view.classList.add('is-on');
     }
@@ -502,8 +832,8 @@
     }
 
     function deletePhoto() {
-        if (!curPhoto || curPhoto.charAt(0) === 'm') { closePhoto(); return; }
-        albumManual = albumManual.filter(p => String(p.id) !== curPhoto);
+        if (!curPhoto) { closePhoto(); return; }
+        removePhotoById(curPhoto);
         saveAlbum();
         closePhoto();
         renderAlbum();
@@ -592,7 +922,7 @@
     function showView(v) {
         view = v;
         if (!screen) return;
-        ['lock', 'home', 'chat', 'notes', 'note', 'album'].forEach((name) => {
+        ['lock', 'home', 'chat', 'notes', 'note', 'album', 'fish', 'prob'].forEach((name) => {
             const el = screen.querySelector('#hp-' + name);
             if (el) el.classList.toggle('is-on', name === v);
         });
@@ -610,6 +940,8 @@
         if (v === 'notes') renderNotes();
         if (v === 'note') renderNote();
         if (v === 'album') { renderAlbum(); if (!albumLoaded) loadAlbum().then(renderAlbum); }
+        if (v === 'fish') renderFish();
+        if (v === 'prob') renderProb();
     }
 
     /* ---------- 开锁 ---------- */
@@ -698,7 +1030,7 @@
         if (msg) { msg.textContent = ''; msg.className = 'hp-lock-msg'; }
         renderLock();
 
-        const yes = Math.random() < RESET_AGREE;
+        const yes = Math.random() < p('hpResetPass', RESET_AGREE);
         const line = (yes ? RESET_YES : RESET_NO)[Math.floor(Math.random() * (yes ? RESET_YES.length : RESET_NO.length))];
         const box = screen.querySelector('#hp-ask-reply');
         if (box) {
@@ -735,7 +1067,7 @@
         S.askedAt = now;
         save();
 
-        const yes = Math.random() < 0.52;
+        const yes = Math.random() < p('hpAskPass', 0.52);
         const line = (yes ? AGREE_LINES : REFUSE_LINES)[Math.floor(Math.random() * (yes ? AGREE_LINES.length : REFUSE_LINES.length))];
         const box = screen.querySelector('#hp-ask-reply');
         if (box) {
@@ -760,16 +1092,45 @@
     }
 
     /* ---------- 发一张字卡 ---------- */
+    /* 点掉一条没发出去的（它本来就不算聊天记录） */
+    function dropFailed(id) {
+        if (!id) return;
+        S.failed = (S.failed || []).filter(f => String(f.id || '') !== String(id));
+        save();
+        renderChat();
+    }
+
+    /* 他打了又删：内容不给我看，只在聊天记录里留一行很淡的印子 */
+    function markHushed() {
+        try {
+            const add = (typeof addMessage === 'function') ? addMessage : window.addMessage;
+            if (typeof add !== 'function') return;
+            add({
+                id: 'g' + Date.now() + Math.random(),
+                sender: 'system',
+                text: '',
+                hint: '他打了句什么，又删了',
+                timestamp: new Date(),
+                status: 'read',
+                type: 'ghost',
+                favorited: false,
+                note: null
+            });
+        } catch (e) { }
+    }
+
     function sendCard(text) {
         const t = String(text || '').trim();
         if (!t) return;
-        if (Math.random() < FAIL_CHANCE) {
+        if (Math.random() < p('hpFail', FAIL_CHANCE)) {
             S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
             save();
             renderChat();
+            markHushed();
             return;
         }
         try {
+            const mood = rollMood();
             addMessage({
                 id: Date.now() + Math.random(),
                 sender: partnerName(),
@@ -778,7 +1139,8 @@
                 status: 'received',
                 type: 'normal',
                 favorited: false,
-                note: null
+                note: null,
+                ...(mood ? { mood: mood } : {})
             });
         } catch (e) {
             S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
@@ -856,6 +1218,15 @@
                                 <span class="hp-app-ico is-album"><i class="fas fa-images"></i></span>
                                 <span class="hp-app-label">相册</span>
                             </button>
+                            <button class="hp-app" data-app="fish">
+                                <span class="hp-app-ico is-fish"><i class="fas fa-mug-hot"></i></span>
+                                <span class="hp-app-label">摸鱼</span>
+                                <em class="hp-badge" id="hp-badge-fish" style="display:none"></em>
+                            </button>
+                            <button class="hp-app" data-app="prob">
+                                <span class="hp-app-ico is-prob"><i class="fas fa-sliders"></i></span>
+                                <span class="hp-app-label">概率</span>
+                            </button>
                         </div>
                         <div class="hp-home-foot">${esc(partnerName())} · 主屏</div>
                     </section>
@@ -869,7 +1240,7 @@
                         </div>
                         <div class="hp-msgs" id="hp-msgs"></div>
                         <div class="hp-drawer">
-                            <div class="hp-drawer-head">从字卡里挑一句<em>× 是没发出去</em></div>
+                            <div class="hp-drawer-head">从字卡里挑一句<em>「!」是没发出去</em></div>
                             <div class="hp-cards" id="hp-cards"></div>
                             <div class="hp-pager" id="hp-pager">
                                 <span class="hp-pager-info"><b id="hp-page-info">1 / 1</b><span id="hp-card-count"></span></span>
@@ -910,10 +1281,23 @@
                         <div class="hp-chat-head">
                             <button class="hp-back" data-go="home"><i class="fas fa-chevron-left"></i></button>
                             <div class="hp-chat-title"><b>相册</b><span id="hp-album-count">他收着的照片</span></div>
+                            <button class="hp-note-add hp-album-select" id="hp-album-select" title="挑几张一起删"><i class="fas fa-check-double"></i></button>
                             <button class="hp-note-add" id="hp-album-add" title="往里放一张"><i class="fas fa-plus"></i></button>
                             <button class="hp-close" data-close="1" title="放下手机"><i class="fas fa-xmark"></i></button>
                         </div>
                         <div class="hp-album-grid" id="hp-album-grid"></div>
+                        <div class="hp-album-ops" id="hp-album-ops">
+                            <button id="hp-album-all">全选</button>
+                            <button id="hp-album-del" class="is-danger">删掉</button>
+                            <button id="hp-album-done">完成</button>
+                        </div>
+                        <div class="hp-album-confirm" id="hp-album-confirm">
+                            <div class="hp-album-tip" id="hp-album-tip">删掉这些？</div>
+                            <div class="hp-album-cbtns">
+                                <button id="hp-album-cancel">算了</button>
+                                <button id="hp-album-ok" class="is-danger">删掉</button>
+                            </div>
+                        </div>
                         <input type="file" accept="image/*" id="hp-album-file" style="display:none">
                         <div class="hp-photo" id="hp-photo">
                             <div class="hp-photo-bar">
@@ -923,6 +1307,31 @@
                             </div>
                             <div class="hp-photo-body"><img id="hp-photo-img" alt=""></div>
                         </div>
+                    </section>
+
+                    <section class="hp-screen hp-fish" id="hp-fish">
+                        <div class="hp-chat-head">
+                            <button class="hp-back" data-go="home"><i class="fas fa-chevron-left"></i></button>
+                            <div class="hp-chat-title"><b>摸鱼</b><span id="hp-fish-count">他今天走神几次</span></div>
+                            <button class="hp-close" data-close="1" title="放下手机"><i class="fas fa-xmark"></i></button>
+                        </div>
+                        <div class="hp-fish-list" id="hp-fish-list"></div>
+                        <div class="hp-fish-foot">
+                            <button id="hp-fish-auto" class="hp-fish-switch">自动摸鱼</button>
+                            <button id="hp-fish-now" class="is-main">让他摸一会儿</button>
+                        </div>
+                    </section>
+
+                    <section class="hp-screen hp-prob" id="hp-prob">
+                        <div class="hp-chat-head">
+                            <button class="hp-back" data-go="home"><i class="fas fa-chevron-left"></i></button>
+                            <div class="hp-chat-title"><b>概率</b><span>共 0 项</span></div>
+                            <button class="hp-note-add" id="hp-prob-reset" title="全部恢复默认"><i class="fas fa-rotate-left"></i></button>
+                            <button class="hp-close" data-close="1" title="放下手机"><i class="fas fa-xmark"></i></button>
+                        </div>
+                        <div class="hp-prob-bar" id="hp-prob-bar"></div>
+                        <div class="hp-prob-body" id="hp-prob-body"></div>
+                        <div class="hp-prob-foot">点 − + 每次调 5%，改完立刻生效</div>
                     </section>
 
                     <section class="hp-screen hp-note" id="hp-note">
@@ -968,6 +1377,9 @@
             if (e.target.closest('#hp-reset-cancel')) { cancelReset(); return; }
             if (e.target.closest('#hp-reset-go')) { submitReset(); return; }
 
+            const bad = e.target.closest('.hp-fail');
+            if (bad) { dropFailed(bad.dataset.fail); return; }
+
             const go = e.target.closest('[data-go]');
             if (go) { showView(go.dataset.go); return; }
 
@@ -976,6 +1388,8 @@
                 if (app.dataset.app === 'chat') { showView('chat'); return; }
                 if (app.dataset.app === 'notes') { showView('notes'); return; }
                 if (app.dataset.app === 'album') { showView('album'); return; }
+                if (app.dataset.app === 'fish') { showView('fish'); return; }
+                if (app.dataset.app === 'prob') { showView('prob'); return; }
                 if (app.dataset.app === 'treasure') {
                     if (window.Treasure && typeof window.Treasure.open === 'function') {
                         window.Treasure.open();
@@ -1015,8 +1429,55 @@
             }
             if (e.target.closest('#hp-photo-back')) { closePhoto(); return; }
             if (e.target.closest('#hp-photo-del')) { deletePhoto(); return; }
+            if (e.target.closest('#hp-album-select')) { toggleAlbumSelect(); return; }
+            if (e.target.closest('#hp-album-all')) { albumSelectAll(); return; }
+            if (e.target.closest('#hp-album-del')) { askAlbumDelete(); return; }
+            if (e.target.closest('#hp-album-done')) { toggleAlbumSelect(false); return; }
+            if (e.target.closest('#hp-album-cancel')) { closeAlbumConfirm(); return; }
+            if (e.target.closest('#hp-album-ok')) { doAlbumDelete(); return; }
             const cell = e.target.closest('[data-photo]');
-            if (cell) { openPhoto(cell.dataset.photo); return; }
+            if (cell) {
+                if (albumSel) albumPickCell(cell.dataset.photo);
+                else openPhoto(cell.dataset.photo);
+                return;
+            }
+
+            // 摸鱼
+            if (e.target.closest('#hp-fish-now')) {
+                addFish('');
+                notify('他又走神了');
+                return;
+            }
+            if (e.target.closest('#hp-fish-auto')) {
+                S.fishOn = S.fishOn === false;
+                save();
+                renderFish();
+                notify(S.fishOn ? '让他自己摸会儿鱼' : '不让他摸鱼了');
+                return;
+            }
+
+            // 概率
+            const pbtn = e.target.closest('[data-prob]');
+            if (pbtn) { stepProb(pbtn.dataset.prob, pbtn.dataset.step); return; }
+            const pgTo = e.target.closest('[data-pgto]');
+            if (pgTo) {
+                const idx = pgTo.dataset.pgto;
+                const bodyEl = screen.querySelector('#hp-prob-body');
+                const grp = bodyEl && bodyEl.querySelector('[data-pg="' + idx + '"]');
+                if (bodyEl && grp) {
+                    const top = grp.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top + bodyEl.scrollTop;
+                    bodyEl.scrollTop = Math.max(0, top - 2);
+                }
+                screen.querySelectorAll('.hp-prob-chip').forEach(c => c.classList.remove('is-on'));
+                pgTo.classList.add('is-on');
+                return;
+            }
+            if (e.target.closest('#hp-prob-reset')) {
+                if (window.ExtraLib) window.ExtraLib.resetAllProbs();
+                renderProb();
+                notify('都恢复成默认的了');
+                return;
+            }
 
             // 从他相册里挑一张发给我
             if (e.target.closest('#hp-camera')) { openPickPhoto(); return; }
@@ -1041,6 +1502,8 @@
         cardPage = 0;
         resetMode = false;
         curNote = '';
+        albumSel = null;
+        closeAlbumConfirm();
         closeNoteEditor();
         closePhoto();
         closePickPhoto();
@@ -1068,6 +1531,12 @@
             if (view === 'chat') renderChat(true);
             if (view === 'home') renderHome();
         }, 3000);
+
+        if (fishTimer) clearInterval(fishTimer);
+        fishTimer = setInterval(() => {
+            if (!screen || screen.classList.contains('hp-hidden')) return;
+            maybeFish();
+        }, FISH_TICK);
     }
 
     function close() {
@@ -1075,6 +1544,7 @@
         screen.classList.add('hp-hidden');
         if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
         if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+        if (fishTimer) { clearInterval(fishTimer); fishTimer = null; }
         const el = document.getElementById('treasure-screen');
         if (el) el.style.zIndex = '';
     }

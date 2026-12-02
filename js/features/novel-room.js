@@ -203,7 +203,7 @@
         stopAuto();
         timer = setInterval(() => {
             if (view !== 'read') return;
-            if (Math.random() < 0.55) spawn(pickLine(), 'ta');
+            if (Math.random() < (typeof window.prob === 'function' ? window.prob('novelTaLine', 0.55) : 0.55)) spawn(pickLine(), 'ta');
         }, 5200);
     }
 

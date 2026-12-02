@@ -81,6 +81,13 @@
         offlineChance: 0.55,
         offlineMax: 5
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        taOnlineChance: 'farmOnline',
+        taHarvestChance: 'farmHarvest',
+        taAskChance: 'farmAsk',
+        hisPlantChance: 'farmPlant',
+        offlineChance: 'farmOffline'
+    });
 
     let S = null;
     let screen = null;
@@ -881,7 +888,8 @@
         if (now - Number(S.moneyAskAt || 0) < MONEY_COOLDOWN) { notify('刚问过他，缓一会儿再问'); return; }
         S.moneyAskAt = now;
         const broke = S.coins < 200;
-        if (Math.random() > (broke ? 0.78 : 0.5)) {
+        const give = (typeof window.prob === 'function' ? window.prob(broke ? 'farmGivePoor' : 'farmGive', broke ? 0.22 : 0.5) : (broke ? 0.22 : 0.5));
+        if (Math.random() > give) {
             addLog(`「${partnerName()}」说自己也快见底了，没给`);
             save();
             notify('他说手头也紧');

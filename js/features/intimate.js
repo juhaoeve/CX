@@ -23,6 +23,11 @@
         autoMin: 100,
         autoMax: 600
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        agreeChance: 'intimateAgree',
+        raiseChance: 'intimateRaise',
+        autoChance: 'intimateAuto'
+    });
 
     let st = null;
 

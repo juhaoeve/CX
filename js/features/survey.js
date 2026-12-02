@@ -9,6 +9,10 @@
         tickChance: 0.07,
         cooldown: 110 * 60 * 1000
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        bootChance: 'surveyBoot',
+        tickChance: 'surveyTick'
+    });
 
     var DEFAULT_LIB = [
         {

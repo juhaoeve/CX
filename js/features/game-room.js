@@ -1077,11 +1077,10 @@
         setTimeout(() => { if (artTurn === 'ta' && artBusy) partnerDraw(); }, 420 + Math.random() * 380);
     }
 
-    /* ---------- 他画的时候：随手乱涂 + 偶尔写几个字 ---------- */
+    /* ---------- 他画的时候：随手乱涂 + 偶尔写几个字母 ---------- */
     let lastArtTalkAt = 0;
     const ART_TALK_GAP = 11000;          // 画布下面的话，至少隔 11 秒才冒一句
-    const ART_WORDS = ['想你', '我在', '哈哈', '嗯', '好', '嘿嘿', '？', '哦', '在吗', '画不动'];
-    const ART_GARBLES = ['哈哈哈', '嘿嘿嘿', '嗯……', '啊啊啊', '呜', '咦'];
+    const ART_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
     function artSay(text, chance) {
         if (!text) return;
@@ -1093,9 +1092,14 @@
     }
 
     function pickWord() {
-        const r = Math.random();
-        if (r < 0.25) return ART_GARBLES[Math.floor(Math.random() * ART_GARBLES.length)];
-        return ART_WORDS[Math.floor(Math.random() * ART_WORDS.length)];
+        // 画布上只写字母：2~5 个，偶尔大小写混着
+        const n = 2 + Math.floor(Math.random() * 4);
+        let s = '';
+        for (let i = 0; i < n; i++) {
+            const ch = ART_LETTERS[Math.floor(Math.random() * ART_LETTERS.length)];
+            s += Math.random() < 0.22 ? ch.toLowerCase() : ch;
+        }
+        return s;
     }
 
     /* 随手涂：几条不规矩的线，方向一直在偏 */
@@ -1142,25 +1146,25 @@
         return seq;
     }
 
-    /* 在画布上歪着写几个字 */
+    /* 在画布上歪着写几个字母 */
     function drawWord(word, w, h) {
         if (!word || !ctx) return;
         ctx.save();
         ctx.translate(w * (0.2 + Math.random() * 0.6), h * (0.24 + Math.random() * 0.52));
         ctx.rotate((Math.random() - 0.5) * 0.55);
-        const fs = Math.min(w, h) * (0.085 + Math.random() * 0.075);
-        ctx.font = fs + 'px "Ma Shan Zheng", "Kaiti SC", KaiTi, "STKaiti", serif';
+        const fs = Math.min(w, h) * (0.1 + Math.random() * 0.07);
+        ctx.font = 'italic ' + fs + 'px "Segoe Script", "Bradley Hand", "Comic Sans MS", "Courier New", cursive';
         ctx.fillStyle = taInk();
-        ctx.globalAlpha = 0.62 + Math.random() * 0.24;
+        ctx.globalAlpha = 0.58 + Math.random() * 0.24;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const chars = Array.from(String(word)).slice(0, 5);
-        const step = fs * (1.02 + Math.random() * 0.12);
+        const chars = Array.from(String(word)).slice(0, 6);
+        const step = fs * (0.62 + Math.random() * 0.08);
         let ox = -(chars.length - 1) * step / 2;
         chars.forEach(ch => {
             ctx.save();
-            ctx.translate(ox, (Math.random() - 0.5) * fs * 0.28);
-            ctx.rotate((Math.random() - 0.5) * 0.22);
+            ctx.translate(ox, (Math.random() - 0.5) * fs * 0.3);
+            ctx.rotate((Math.random() - 0.5) * 0.26);
             ctx.fillText(ch, 0, 0);
             ctx.restore();
             ox += step;
@@ -1387,7 +1391,7 @@
 
     // TA 主动提出请求：我来决定
     function maybePartnerAct(prefix) {
-        if (Math.random() > 0.16) return;
+        if (Math.random() > (typeof window.prob === 'function' ? window.prob('gameTaAsk', 0.16) : 0.16)) return;
         const api = gameApi(prefix);
         if (api.over() || api.busy() || partnerAsk[prefix]) return;
         const kinds = ['undo', 'cute', 'flip'];
@@ -1812,7 +1816,7 @@
         if (!text) return;
         input.value = '';
         chatSay(text, 'me');
-        if (Math.random() < 0.75) taChatReply();
+        if (Math.random() < (typeof window.prob === 'function' ? window.prob('gameTaChat', 0.75) : 0.75)) taChatReply();
     }
 
     function bindChat() {

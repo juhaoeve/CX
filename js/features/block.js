@@ -17,6 +17,15 @@
         taBegInstant: 0.55,         // 他一发现被拉黑，立刻求一次
         taBegInstantMs: 6000        // 发现后几秒内
     };
+    /* 这些概率都收到「概率」里，随手可调 */
+    if (window.BindProb) window.BindProb(CFG, {
+        taBlockBoot: 'blockTaBoot',
+        taBlockTick: 'blockTaTick',
+        taUnblockTick: 'blockTaUnblock',
+        askUnblockChance: 'blockAskUnblock',
+        taBegChance: 'blockTaBeg',
+        taBegInstant: 'blockTaBegInstant'
+    });
 
     var TA_BLOCK_LINES = [
         '……我先不看了。',

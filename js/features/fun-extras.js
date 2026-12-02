@@ -8,6 +8,10 @@
         minCards: 3,
         maxCards: 5
     };
+    if (window.BindProb) window.BindProb(CFG, {
+        composeChance: 'chatCompose',
+        moneyChance: 'chatMoney'
+    });
 
     function S() {
         try { if (typeof settings !== 'undefined' && settings) return settings; } catch (e) {}
