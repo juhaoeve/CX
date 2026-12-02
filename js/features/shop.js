@@ -37,10 +37,24 @@
         noteChance: 0.85
     };
 
+    /* 他翻你购物车、替你清购物车 */
+    const TA_CART = {
+        tickMs: 3 * 60 * 1000,
+        lookChance: 0.24,      // 每隔三分钟掷一次，看到购物车的概率
+        buyChance: 0.34,       // 看过之后，顺手替你买一件的概率
+        cooldown: 8 * 60 * 1000
+    };
+    const CUSTOM_LIMIT = 8;
+
     let S = null;
     let screen = null;
     let sheet = null;
     let cur = null;
+    let pendingImg = '';
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
 
     function storeKey() {
         try { return getStorageKey('shopOrders'); } catch (e) { return 'shopOrders'; }
@@ -60,11 +74,29 @@
         try {
             const raw = localStorage.getItem(storeKey());
             const o = raw ? JSON.parse(raw) : null;
-            if (Array.isArray(o)) { S = { orders: o }; return S; }
-            if (o && Array.isArray(o.orders)) { S = o; return S; }
+            if (Array.isArray(o)) { S = { orders: o, custom: [], cart: [] }; return S; }
+            if (o && Array.isArray(o.orders)) {
+                S = {
+                    orders: o.orders,
+                    custom: Array.isArray(o.custom) ? o.custom : [],
+                    cart: Array.isArray(o.cart) ? o.cart : []
+                };
+                return S;
+            }
         } catch (e) { }
-        S = { orders: [] };
+        S = { orders: [], custom: [], cart: [] };
         return S;
+    }
+
+    function allGoods() {
+        load();
+        return GOODS.concat(S.custom.map(c => ({
+            id: c.id, name: c.name, price: c.price, img: c.img, emoji: '', cat: '自定'
+        })));
+    }
+
+    function findGoods(id) {
+        return allGoods().find(g => g.id === id) || null;
     }
 
     function save() {
@@ -163,10 +195,19 @@
             <div class="sh-body">
                 <div class="sh-tip">挑一样东西，付款方式来选</div>
                 <div class="sh-grid" id="sh-grid"></div>
+                <button class="sh-add-btn" id="sh-add-btn"><i class="fas fa-plus"></i>添加商品</button>
+                <button class="sh-cart-entry" id="sh-cart-entry">
+                    <i class="fas fa-bag-shopping"></i>
+                    <span>购物车</span>
+                    <em id="sh-cart-count">空的</em>
+                </button>
                 <div class="sh-orders" id="sh-orders"></div>
             </div>
             <div class="sh-mask sh-hidden" id="sh-mask">
                 <div class="sh-sheet" id="sh-sheet"></div>
+            </div>
+            <div class="sh-mask sh-hidden" id="sh-cart-mask">
+                <div class="sh-sheet" id="sh-cart-sheet"></div>
             </div>`;
         document.body.appendChild(screen);
         screen.querySelector('#sh-back').addEventListener('click', close);
@@ -178,8 +219,55 @@
             if (!b) return;
             openItem(b.dataset.goods);
         });
+        bindCustomHold(screen.querySelector('#sh-grid'));
+        screen.querySelector('#sh-add-btn').addEventListener('click', openAddForm);
+        screen.querySelector('#sh-cart-entry').addEventListener('click', openCart);
+        screen.querySelector('#sh-cart-mask').addEventListener('click', (e) => {
+            if (e.target.id === 'sh-cart-mask') closeCart();
+        });
         bindOrderHold(screen.querySelector('#sh-orders'));
         return screen;
+    }
+
+    /* 自己加的商品：长按从货架上拿下来 */
+    let customHoldTimer = null;
+    let customHoldFired = false;
+
+    function bindCustomHold(host) {
+        if (!host || host.dataset.customBound === '1') return;
+        host.dataset.customBound = '1';
+        const clear = () => { if (customHoldTimer) { clearTimeout(customHoldTimer); customHoldTimer = null; } };
+        host.addEventListener('pointerdown', (e) => {
+            const card = e.target.closest('.sh-item');
+            if (!card || card.dataset.custom !== '1') return;
+            customHoldFired = false;
+            clear();
+            customHoldTimer = setTimeout(() => {
+                customHoldTimer = null;
+                customHoldFired = true;
+                delCustom(card.dataset.goods);
+            }, 650);
+        });
+        ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach(ev => host.addEventListener(ev, clear));
+        host.addEventListener('click', (e) => {
+            const card = e.target.closest('.sh-item');
+            if (!customHoldFired || !card) return;
+            customHoldFired = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+    }
+
+    function delCustom(id) {
+        load();
+        const i = S.custom.findIndex(c => c.id === id);
+        if (i < 0) return;
+        const name = S.custom[i].name;
+        S.custom.splice(i, 1);
+        S.cart = S.cart.filter(c => c.id !== id);
+        save();
+        render();
+        toast('把「' + name + '」从货架上拿下来了');
     }
 
     /* 最近买的：长按删除 */
@@ -239,13 +327,16 @@
 
         const grid = screen.querySelector('#sh-grid');
         if (grid) {
-            grid.innerHTML = GOODS.map(g => `
-                <button class="sh-item" data-goods="${g.id}">
-                    <span class="sh-emoji">${g.emoji}</span>
-                    <span class="sh-name">${g.name}</span>
+            grid.innerHTML = allGoods().map(g => `
+                <button class="sh-item${g.img ? ' has-img' : ''}" data-goods="${g.id}"${S.custom.some(c => c.id === g.id) ? ' data-custom="1"' : ''}>
+                    ${g.img
+                    ? `<span class="sh-thumb"><img src="${g.img}" alt=""></span>`
+                    : `<span class="sh-emoji">${g.emoji}</span>`}
+                    <span class="sh-name">${esc(g.name)}</span>
                     <span class="sh-price">${money(g.price)}</span>
                 </button>`).join('');
         }
+        renderCartEntry();
 
         const orders = screen.querySelector('#sh-orders');
         if (orders) {
@@ -268,7 +359,7 @@
 
     function openItem(id) {
         load();
-        cur = GOODS.find(g => g.id === id);
+        cur = findGoods(id);
         if (!cur) return;
         const b = bal();
         const im = window.Intimate ? window.Intimate.state : { on: false, limit: 0, used: 0 };
@@ -276,9 +367,11 @@
         const sheetEl = screen.querySelector('#sh-sheet');
         sheetEl.innerHTML = `
             <div class="sh-sheet-head">
-                <span class="sh-sheet-emoji">${cur.emoji}</span>
+                ${cur.img
+                ? `<span class="sh-sheet-thumb"><img src="${cur.img}" alt=""></span>`
+                : `<span class="sh-sheet-emoji">${cur.emoji}</span>`}
                 <div>
-                    <b>${cur.name}</b>
+                    <b>${esc(cur.name)}</b>
                     <em>${money(cur.price)}</em>
                 </div>
             </div>
@@ -300,20 +393,29 @@
                     <span><b>亲密付</b><em>${im.on ? '还能刷 ' + money(left) : '还没开通，去钱包里求他'}</em></span>
                 </button>
             </div>
-            <button class="sh-cancel" id="sh-cancel">再想想</button>`;
+            <div class="sh-sheet-foot">
+                <button class="sh-cart-add" id="sh-cart-add"><i class="fas fa-bag-shopping"></i>加入购物车</button>
+                <button class="sh-cancel" id="sh-cancel">再想想</button>
+            </div>`;
         screen.querySelector('#sh-mask').classList.remove('sh-hidden');
         sheetEl.querySelector('#sh-cancel').addEventListener('click', closeSheet);
+        sheetEl.querySelector('#sh-cart-add').addEventListener('click', () => {
+            addCart(cur);
+            closeSheet();
+        });
         sheetEl.querySelectorAll('[data-pay]').forEach(btn => {
             btn.addEventListener('click', () => payWith(btn.dataset.pay));
         });
     }
 
-    function record(pay) {
+    function record(pay, goods) {
         load();
+        const it = goods || cur;
+        if (!it) return;
         S.orders.unshift({
             id: 'o' + Date.now().toString(36),
-            name: cur.name,
-            price: cur.price,
+            name: it.name,
+            price: it.price,
             pay: pay,
             time: Date.now()
         });
@@ -345,7 +447,7 @@
             sysMsg(`你给「${partnerName()}」买了「${cur.name}」，${money(price)}，寄到他那儿了`);
             toast('礼物寄出去了');
             render();
-            const g = { name: cur.name, emoji: cur.emoji, price: cur.price, id: cur.id };
+            const g = { name: cur.name, emoji: cur.emoji, price: cur.price, id: cur.id, img: cur.img || '' };
             setTimeout(() => {
                 let note = '';
                 if (Math.random() < GIFT_NOTE_CHANCE) {
@@ -425,6 +527,314 @@
         screen.classList.add('sh-hidden');
     }
 
+    /* ---------- 购物车 ---------- */
+    function cartTotal() {
+        return (S.cart || []).reduce((n, c) => n + Number(c.price || 0) * Number(c.qty || 1), 0);
+    }
+
+    function cartCount() {
+        return (S.cart || []).reduce((n, c) => n + Number(c.qty || 1), 0);
+    }
+
+    function renderCartEntry() {
+        if (!screen) return;
+        load();
+        const em = screen.querySelector('#sh-cart-count');
+        if (!em) return;
+        const n = cartCount();
+        em.textContent = n ? n + ' 件 · ' + money(cartTotal()) : '空的';
+        const row = screen.querySelector('#sh-cart-entry');
+        if (row) row.classList.toggle('has', n > 0);
+    }
+
+    function addCart(g) {
+        if (!g) return;
+        load();
+        const hit = S.cart.find(c => c.id === g.id);
+        if (hit) hit.qty = Number(hit.qty || 1) + 1;
+        else S.cart.push({
+            id: g.id, name: g.name, price: g.price, qty: 1,
+            emoji: g.emoji || '', img: g.img || ''
+        });
+        save();
+        renderCartEntry();
+        toast('放进购物车了 · ' + g.name);
+    }
+
+    function closeCart() {
+        if (!screen) return;
+        const m = screen.querySelector('#sh-cart-mask');
+        if (m) m.classList.add('sh-hidden');
+    }
+
+    function openCart() {
+        load();
+        const m = screen.querySelector('#sh-cart-mask');
+        const el = screen.querySelector('#sh-cart-sheet');
+        if (!m || !el) return;
+        renderCart(el);
+        m.classList.remove('sh-hidden');
+    }
+
+    function renderCart(el) {
+        load();
+        const list = S.cart || [];
+        const b = bal();
+        if (!list.length) {
+            el.innerHTML = `
+                <div class="sh-sheet-head">
+                    <span class="sh-sheet-emoji"><i class="fas fa-bag-shopping"></i></span>
+                    <div><b>购物车</b><em>还是空的</em></div>
+                </div>
+                <div class="sh-cart-empty">挑点东西放进来吧</div>
+                <button class="sh-cancel" id="sh-cart-close">关了</button>`;
+            el.querySelector('#sh-cart-close').addEventListener('click', closeCart);
+            return;
+        }
+        el.innerHTML = `
+            <div class="sh-sheet-head">
+                <span class="sh-sheet-emoji"><i class="fas fa-bag-shopping"></i></span>
+                <div><b>购物车</b><em>${list.length} 样，共 ${money(cartTotal())}</em></div>
+            </div>
+            <div class="sh-cart-list">
+                ${list.map((c, i) => `
+                    <div class="sh-cart-row" data-i="${i}">
+                        <span class="sh-cart-thumb">${c.img ? `<img src="${c.img}" alt="">` : (c.emoji || '🎁')}</span>
+                        <span class="sh-cart-main">
+                            <b>${esc(c.name)}</b>
+                            <em>${money(c.price)}</em>
+                        </span>
+                        <span class="sh-cart-step">
+                            <button class="sh-step" data-step="-1">−</button>
+                            <i>${c.qty}</i>
+                            <button class="sh-step" data-step="1">+</button>
+                        </span>
+                    </div>`).join('')}
+            </div>
+            <div class="sh-cart-foot">
+                <span>合计 <b>${money(cartTotal())}</b></span>
+                <em>我的余额 ${money(b.me)}</em>
+            </div>
+            <button class="rs-go sh-cart-pay" id="sh-cart-pay">一起付 · ${money(cartTotal())}</button>
+            <button class="sh-cancel" id="sh-cart-clear">清空购物车</button>`;
+
+        el.querySelectorAll('.sh-cart-row').forEach(row => {
+            const i = Number(row.dataset.i);
+            row.querySelectorAll('[data-step]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const c = S.cart[i];
+                    if (!c) return;
+                    c.qty = Number(c.qty || 1) + Number(btn.dataset.step);
+                    if (c.qty <= 0) S.cart.splice(i, 1);
+                    save();
+                    renderCart(el);
+                    renderCartEntry();
+                });
+            });
+        });
+        el.querySelector('#sh-cart-clear').addEventListener('click', () => {
+            load();
+            S.cart = [];
+            save();
+            renderCart(el);
+            renderCartEntry();
+            toast('购物车清空了');
+        });
+        el.querySelector('#sh-cart-pay').addEventListener('click', checkoutCart);
+    }
+
+    function checkoutCart() {
+        load();
+        const total = cartTotal();
+        if (!total) return;
+        const b = bal();
+        if (b.me < total) { toast('余额不够，先去钱包补点', 'warning'); return; }
+        if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('me', -total);
+        S.cart.forEach(c => record('self', c));
+        const names = S.cart.map(c => c.name).join('、');
+        S.cart = [];
+        save();
+        sysMsg(`你把购物车结了：${names}，共 ${money(total)}`);
+        toast('结好账了');
+        closeCart();
+        render();
+    }
+
+    /* ---------- 自己添加商品 ---------- */
+    function openAddForm() {
+        if (!screen) return;
+        load();
+        pendingImg = '';
+        const sheetEl = screen.querySelector('#sh-sheet');
+        sheetEl.innerHTML = `
+            <div class="sh-sheet-head">
+                <span class="sh-sheet-emoji"><i class="fas fa-plus"></i></span>
+                <div><b>添加商品</b><em>自己放一件上货架</em></div>
+            </div>
+            <label class="sh-img-pick" id="sh-img-pick">
+                <input type="file" accept="image/*" id="sh-img-input">
+                <span class="sh-img-ph" id="sh-img-ph"><i class="fas fa-image"></i><em>加一张图</em></span>
+            </label>
+            <input class="sh-field" id="sh-add-name" maxlength="12" placeholder="名称">
+            <input class="sh-field" id="sh-add-price" type="number" inputmode="decimal" min="0" step="1" placeholder="价格">
+            <button class="rs-go sh-add-save" id="sh-add-save">放上货架</button>
+            <button class="sh-cancel" id="sh-cancel">算了</button>`;
+        screen.querySelector('#sh-mask').classList.remove('sh-hidden');
+        const pick = sheetEl.querySelector('#sh-img-pick');
+        const input = sheetEl.querySelector('#sh-img-input');
+        input.addEventListener('change', () => {
+            const f = input.files && input.files[0];
+            if (!f) return;
+            shrinkImage(f, (data) => {
+                pendingImg = data || '';
+                if (pendingImg) {
+                    const ph = sheetEl.querySelector('#sh-img-ph');
+                    if (ph) ph.innerHTML = `<img src="${pendingImg}" alt="">`;
+                }
+            });
+        });
+        sheetEl.querySelector('#sh-cancel').addEventListener('click', closeSheet);
+        sheetEl.querySelector('#sh-add-save').addEventListener('click', () => {
+            const name = String(sheetEl.querySelector('#sh-add-name').value || '').trim();
+            const price = Number(sheetEl.querySelector('#sh-add-price').value);
+            if (!name) { toast('写个名字', 'warning'); return; }
+            if (!(price > 0)) { toast('价格要大于 0', 'warning'); return; }
+            if (!pendingImg) { toast('先给他加一张图', 'warning'); return; }
+            if (S.custom.length >= CUSTOM_LIMIT) { toast('货架满了，长按拿掉一件再加', 'warning'); return; }
+            S.custom.push({
+                id: 'c' + Date.now().toString(36),
+                name: name,
+                price: Math.round(price * 100) / 100,
+                img: pendingImg,
+                time: Date.now()
+            });
+            save();
+            closeSheet();
+            render();
+            toast('上架了 · ' + name);
+        });
+    }
+
+    /* 图片压到 320px 以内，存起来别把 localStorage 撑爆 */
+    function shrinkImage(file, done) {
+        try {
+            const fr = new FileReader();
+            fr.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        const max = 320;
+                        let w = img.width, h = img.height;
+                        const r = Math.min(1, max / Math.max(w, h));
+                        w = Math.max(1, Math.round(w * r));
+                        h = Math.max(1, Math.round(h * r));
+                        const cv = document.createElement('canvas');
+                        cv.width = w; cv.height = h;
+                        const cx = cv.getContext('2d');
+                        cx.drawImage(img, 0, 0, w, h);
+                        done(cv.toDataURL('image/jpeg', 0.82));
+                    } catch (e) { done(''); }
+                };
+                img.onerror = () => done('');
+                img.src = String(fr.result || '');
+            };
+            fr.onerror = () => done('');
+            fr.readAsDataURL(file);
+        } catch (e) { done(''); }
+    }
+
+    /* ---------- 他会翻你的购物车 ---------- */
+    function taCartMetaKey() {
+        try { return getStorageKey('taCartMeta'); } catch (e) { return 'taCartMeta'; }
+    }
+
+    function taCartMeta() {
+        try { return JSON.parse(localStorage.getItem(taCartMetaKey()) || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function saveTaCartMeta(m) {
+        try { localStorage.setItem(taCartMetaKey(), JSON.stringify(m)); } catch (e) { }
+    }
+
+    function taLooksAtCart(force) {
+        load();
+        if (!S.cart.length) return false;
+        const m = taCartMeta();
+        if (!force && Date.now() - Number(m.last || 0) < TA_CART.cooldown) return false;
+        if (!force && Math.random() > TA_CART.lookChance) return false;
+        m.last = Date.now();
+        m.looks = Number(m.looks || 0) + 1;
+        saveTaCartMeta(m);
+
+        const first = S.cart[0];
+        sysMsg(`「${partnerName()}」翻了翻你的购物车，看到「${first.name}」`);
+        setTimeout(() => {
+            taSays(cardLine(50) || pick([
+                '购物车里那件，想要？',
+                '你挑的我都看见了。',
+                '还放着不买，等我？',
+                '车里那件，我记下了。'
+            ]));
+        }, 900 + Math.random() * 1200);
+        toast('他看了你的购物车');
+
+        if (Math.random() < TA_CART.buyChance) {
+            setTimeout(() => taBuysFromCart(), 2500 + Math.random() * 3000);
+        }
+        return true;
+    }
+
+    /* 他会顺手替你清掉购物车里的一件 */
+    function taBuysFromCart() {
+        load();
+        if (!S.cart.length) return null;
+        const b = bal();
+        const pool = S.cart.filter(c => Number(c.price) <= b.ta);
+        if (!pool.length) {
+            taSays(cardLine(40) || '这个我先记着，等我宽裕点。');
+            return null;
+        }
+        const c = pick(pool);
+        if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('ta', -Number(c.price));
+        load();
+        const idx = S.cart.findIndex(x => x.id === c.id);
+        if (idx >= 0) {
+            S.cart[idx].qty = Number(S.cart[idx].qty || 1) - 1;
+            if (S.cart[idx].qty <= 0) S.cart.splice(idx, 1);
+        }
+        S.orders.unshift({
+            id: 'o' + Date.now().toString(36),
+            name: c.name,
+            price: Number(c.price),
+            pay: 'fromTa',
+            time: Date.now()
+        });
+        S.orders = S.orders.slice(0, 20);
+        save();
+        const note = (Math.random() < 0.8) ? cardLine(60) : '';
+        taGift({ name: c.name, emoji: c.emoji || '🎁', price: Number(c.price), img: c.img }, note || '购物车里那件，我买了。');
+        sysMsg(`「${partnerName()}」从你的购物车里买下了「${c.name}」，${money(c.price)}`);
+        toast('他替你买了 ' + c.name);
+        if (screen && !screen.classList.contains('sh-hidden')) {
+            render();
+            if (!screen.querySelector('#sh-cart-mask').classList.contains('sh-hidden')) openCart();
+        }
+        return c;
+    }
+
+    function bootTaCart() {
+        setTimeout(() => {
+            if (Math.random() < 0.5) taLooksAtCart(false);
+        }, 70000 + Math.random() * 90000);
+        setInterval(() => {
+            try {
+                if (window.BlockFeature && window.BlockFeature.isBlocked && window.BlockFeature.isBlocked()) return;
+                if (window.TalkGate && window.TalkGate.isBlocked()) return;
+                taLooksAtCart(false);
+            } catch (e) { }
+        }, TA_CART.tickMs);
+    }
+
     /* ---------- 他自己买了送你 ---------- */
     function taBuyMetaKey() {
         try { return getStorageKey('taGiftMeta'); } catch (e) { return 'taGiftMeta'; }
@@ -495,9 +905,14 @@
         open,
         close,
         taBuy: () => taBuy(true),
-        get orders() { return load().orders; }
+        lookCart: () => taLooksAtCart(true),
+        buyCart: () => taBuysFromCart(),
+        addCart,
+        get orders() { return load().orders; },
+        get cart() { return load().cart; }
     };
     window.MarketGoods = GOODS;
 
     bootTaBuy();
+    bootTaCart();
 })();

@@ -1079,7 +1079,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
     } else if (_pay) {
         const _esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
         const _isRp = _pay.kind === 'redpacket';
-        const _amt = Number(_pay.amount || 0).toFixed(2);
+        const _amt = Number(_pay.amount || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
         const _memo = _esc(_pay.memo || '') || (_isRp ? '恭喜发财，大吉大利' : '转账');
         const _ps = _pay.state || 'accepted';
         const _stateChip = _ps === 'pending'
@@ -1310,6 +1310,7 @@ function renderMessages(preserveScroll = false) {
 }
 
 const addMessage = (message) => {
+    if (window.TalkGate && typeof window.TalkGate.shouldDrop === 'function' && window.TalkGate.shouldDrop(message)) return;
     if (!(message.timestamp instanceof Date)) message.timestamp = new Date(message.timestamp);
     
     const container = DOMElements.chatContainer;

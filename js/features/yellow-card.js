@@ -371,7 +371,8 @@
         st.banMeUntil = now() + CFG.banSeconds * 1000;
         save();
         refresh();
-        setTimeout(() => taSay(cardLine() || '那就受着。'), 800);
+        const line = cardLine();
+        if (line) setTimeout(() => taSay(line), 800);
     }
 
     /* ---------- TA 主动甩牌 ---------- */
@@ -545,6 +546,7 @@
         maybeTaThrow,
         taBlockedMs,
         meBlockedMs,
+        isMuted() { return Number(getState().banTaUntil) > now(); },
         get state() { return Object.assign({}, getState()); }
     };
 })();

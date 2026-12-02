@@ -83,8 +83,9 @@
         const N = 15, SIZE = 285, CELL = SIZE / N;
         host.innerHTML = `
             <div class="arc-hud">
-                <span>得分 <b id="arc-snake-score">0</b></span>
-                <span class="arc-hud-tip">别撞墙，也别咬到自己</span>
+                <span>你 <b id="arc-snake-score">0</b></span>
+                <span class="arc-hud-tip">·</span>
+                <span>他 <b id="arc-snake-tascore">0</b></span>
             </div>
             <div class="arc-stage"><canvas id="arc-snake-cv" class="arc-canvas"></canvas></div>
             <div class="arc-dpad">
@@ -99,50 +100,101 @@
         const cv = host.querySelector('#arc-snake-cv');
         const ctx = fitCanvas(cv, SIZE, SIZE);
         const scoreEl = host.querySelector('#arc-snake-score');
+        const taScoreEl = host.querySelector('#arc-snake-tascore');
         const my = ++token;
 
-        let body = [{ x: 7, y: 10 }, { x: 6, y: 10 }, { x: 5, y: 10 }];
-        let dir = { x: 1, y: 0 }, next = { x: 1, y: 0 };
+        let body = [], dir = { x: 1, y: 0 }, next = { x: 1, y: 0 };
+        let tbody = [], tdir = { x: -1, y: 0 };
         let started = false;   // 按了方向才开始跑
-        let food = { x: 11, y: 8 };
-        let score = 0, dead = false, acc = 0, last = 0, step = 260;
+        let food = { x: 7, y: 7 };
+        let score = 0, tscore = 0, dead = false, who = '', acc = 0, last = 0, step = 260;
 
-        function newFood() {
+        function freeCell() {
             const free = [];
             for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-                if (!body.some(b => b.x === x && b.y === y)) free.push({ x, y });
+                if (body.some(b => b.x === x && b.y === y)) continue;
+                if (tbody.some(b => b.x === x && b.y === y)) continue;
+                free.push({ x, y });
             }
-            food = free.length ? free[Math.floor(Math.random() * free.length)] : { x: 0, y: 0 };
+            return free.length ? free[Math.floor(Math.random() * free.length)] : { x: 0, y: 0 };
         }
 
         function reset() {
-            body = [{ x: 7, y: 10 }, { x: 6, y: 10 }, { x: 5, y: 10 }];
-            dir = { x: 1, y: 0 }; next = { x: 1, y: 0 };
-            score = 0; dead = false; acc = 0; last = 0; step = 260; started = false;
-            scoreEl.textContent = '0';
-            newFood();
+            body = [{ x: 4, y: 7 }, { x: 3, y: 7 }, { x: 2, y: 7 }];
+            tbody = [{ x: 10, y: 7 }, { x: 11, y: 7 }, { x: 12, y: 7 }];
+            dir = { x: 1, y: 0 }; next = { x: 1, y: 0 }; tdir = { x: -1, y: 0 };
+            score = 0; tscore = 0; dead = false; who = ''; acc = 0; last = 0; step = 260; started = false;
+            scoreEl.textContent = '0'; taScoreEl.textContent = '0';
+            food = freeCell();
         }
 
-        function die() {
-            dead = true;
-            say(opts, taLines(opts, ['撞上了，笨。', '这也能撞？', '再来一局吧。']), 0.9);
+        function outOf(h) { return h.x < 0 || h.y < 0 || h.x >= N || h.y >= N; }
+        function hits(list, h) { return list.some((b, i) => i < list.length - 1 && b.x === h.x && b.y === h.y); }
+
+        function die(w) {
+            if (dead) return;
+            dead = true; who = w;
+            say(opts, w === 'me'
+                ? taLines(opts, ['你自己撞上去了。', '这局我赢了。', '手别抖。'])
+                : taLines(opts, ['我撞了。', '这不算，再来。', '你运气好。']), 0.95);
         }
 
-        function tick() {
+        function stepMe() {
             dir = next;
-            const head = { x: body[0].x + dir.x, y: body[0].y + dir.y };
-            if (head.x < 0 || head.y < 0 || head.x >= N || head.y >= N) { die(); return; }
-            if (body.some((b, i) => i < body.length - 1 && b.x === head.x && b.y === head.y)) { die(); return; }
-            body.unshift(head);
-            if (head.x === food.x && head.y === food.y) {
+            const h = { x: body[0].x + dir.x, y: body[0].y + dir.y };
+            if (outOf(h) || hits(body, h) || hits(tbody, h)) { die('me'); return; }
+            body.unshift(h);
+            if (h.x === food.x && h.y === food.y) {
                 score += 10;
                 scoreEl.textContent = String(score);
                 if (step > 150) step -= 5;
-                newFood();
+                food = freeCell();
                 say(opts, cardLine(opts), 0.18);
             } else {
                 body.pop();
             }
+        }
+
+        /* 他的蛇往果子凑，但会犯点迷糊 */
+        function taPick() {
+            const rev = { x: -tdir.x, y: -tdir.y };
+            const head = tbody[0];
+            const four = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]
+                .filter(d => !(d.x === rev.x && d.y === rev.y));
+            const safe = four.filter(d => {
+                const h = { x: head.x + d.x, y: head.y + d.y };
+                return !outOf(h) && !hits(tbody, h) && !hits(body, h);
+            });
+            if (!safe.length) return rev;
+            if (Math.random() < 0.16) return safe[Math.floor(Math.random() * safe.length)];
+            safe.sort((a, b) => {
+                const da = Math.abs(head.x + a.x - food.x) + Math.abs(head.y + a.y - food.y);
+                const db = Math.abs(head.x + b.x - food.x) + Math.abs(head.y + b.y - food.y);
+                return da - db;
+            });
+            return safe[0];
+        }
+
+        function stepTa() {
+            tdir = taPick();
+            const h = { x: tbody[0].x + tdir.x, y: tbody[0].y + tdir.y };
+            if (outOf(h) || hits(tbody, h) || hits(body, h)) { die('ta'); return; }
+            tbody.unshift(h);
+            if (h.x === food.x && h.y === food.y) {
+                tscore += 10;
+                taScoreEl.textContent = String(tscore);
+                food = freeCell();
+                say(opts, cardLine(opts), 0.2);
+            } else {
+                tbody.pop();
+            }
+        }
+
+        function tick() {
+            if (dead) return;
+            stepMe();
+            if (dead) return;
+            stepTa();
         }
 
         function draw() {
@@ -161,7 +213,14 @@
             ctx.beginPath();
             ctx.arc(food.x * CELL + CELL / 2, food.y * CELL + CELL / 2, CELL * 0.26, 0, Math.PI * 2);
             ctx.fill();
-            // 蛇身
+            // 他的蛇：灰褐
+            tbody.forEach((b, i) => {
+                const pad = i === 0 ? 1 : 2.5;
+                ctx.fillStyle = i === 0 ? 'rgba(126,112,98,1)' : 'rgba(126,112,98,' + (0.58 - Math.min(0.22, i * 0.016)).toFixed(3) + ')';
+                rr(ctx, b.x * CELL + pad, b.y * CELL + pad, CELL - pad * 2, CELL - pad * 2, i === 0 ? 6 : 4);
+                ctx.fill();
+            });
+            // 我的蛇
             body.forEach((b, i) => {
                 const pad = i === 0 ? 1 : 2.5;
                 ctx.fillStyle = i === 0 ? rgba(ac, 1) : rgba(ac, 0.66 - Math.min(0.24, i * 0.018));
@@ -184,23 +243,26 @@
                 ctx.fillStyle = '#fff';
                 ctx.textAlign = 'center';
                 ctx.font = '600 15px system-ui, sans-serif';
-                ctx.fillText('撞到了 · ' + score + ' 分', SIZE / 2, SIZE / 2 - 2);
+                ctx.fillText((who === 'me' ? '你先撞了' : '他先撞了'), SIZE / 2, SIZE / 2 - 12);
+                ctx.font = '600 12px system-ui, sans-serif';
+                ctx.fillStyle = 'rgba(255,255,255,0.85)';
+                ctx.fillText('你 ' + score + ' · 他 ' + tscore, SIZE / 2, SIZE / 2 + 10);
                 ctx.font = '11px system-ui, sans-serif';
-                ctx.fillStyle = 'rgba(255,255,255,0.75)';
-                ctx.fillText('点下面重开一局', SIZE / 2, SIZE / 2 + 20);
+                ctx.fillStyle = 'rgba(255,255,255,0.6)';
+                ctx.fillText('点下面重开一局', SIZE / 2, SIZE / 2 + 30);
             } else if (!started) {
                 ctx.fillStyle = 'rgba(255,255,255,0.94)';
-                rr(ctx, 34, SIZE / 2 - 44, SIZE - 68, 74, 16); ctx.fill();
+                rr(ctx, 34, SIZE - 104, SIZE - 68, 74, 16); ctx.fill();
                 ctx.strokeStyle = rgba(ac, 0.22);
                 ctx.lineWidth = 1;
-                rr(ctx, 34, SIZE / 2 - 44, SIZE - 68, 74, 16); ctx.stroke();
+                rr(ctx, 34, SIZE - 104, SIZE - 68, 74, 16); ctx.stroke();
                 ctx.fillStyle = '#3b3229';
                 ctx.textAlign = 'center';
                 ctx.font = '600 14px system-ui, sans-serif';
-                ctx.fillText('按一个方向开始', SIZE / 2, SIZE / 2 - 8);
+                ctx.fillText('按一个方向开始', SIZE / 2, SIZE - 68);
                 ctx.font = '11px system-ui, sans-serif';
                 ctx.fillStyle = 'rgba(80,66,54,0.66)';
-                ctx.fillText('下面四个方向键，也能在棋盘上滑', SIZE / 2, SIZE / 2 + 14);
+                ctx.fillText('灰的是他的蛇，看谁先撞', SIZE / 2, SIZE - 46);
             }
         }
 
@@ -247,11 +309,11 @@
             turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
         }, { passive: true });
 
-        newFood();
+        reset();
         requestAnimationFrame(loop);
     }
 
-    /* ============================================================
+/* ============================================================
        叠叠乐：一人一次，谁放歪了谁输
        ============================================================ */
     function playStack(host, opts) {
@@ -422,7 +484,7 @@
         host.innerHTML = `
             <div class="arc-score"><b id="arc-pong-me">0</b><span>你 · 对打 · 他</span><b id="arc-pong-ta">0</b></div>
             <div class="arc-stage"><canvas id="arc-pong-cv" class="arc-canvas"></canvas></div>
-            <div class="arc-hud"><span class="arc-hud-tip" id="arc-pong-tip">在球场上按住拖动，控制左边的拍子</span></div>
+            <div class="arc-hud"><span class="arc-hud-tip" id="arc-pong-tip">在球场上按住拖动，控制右边的拍子</span></div>
             <div class="arc-actions">
                 <button class="rs-go arc-btn" id="arc-pong-again">重开一局</button>
             </div>`;
@@ -442,7 +504,7 @@
             ball.x = W / 2; ball.y = H / 2 + (Math.random() * 40 - 20);
             const ang = (Math.random() * 0.5 - 0.25) * Math.PI;
             const sp = 2.35;
-            ball.vx = (toMe ? -1 : 1) * sp * Math.cos(ang);
+            ball.vx = (toMe ? 1 : -1) * sp * Math.cos(ang);
             ball.vy = sp * Math.sin(ang);
         }
 
@@ -451,7 +513,7 @@
             meEl.textContent = '0'; taEl.textContent = '0';
             me.y = me.target = H / 2 - PH / 2;
             ta.y = H / 2 - PH / 2;
-            tipEl.textContent = '在球场上按住拖动，控制左边的拍子';
+            tipEl.textContent = '在球场上按住拖动，控制右边的拍子';
             serve(false);
         }
 
@@ -485,9 +547,9 @@
             ctx.strokeRect(5.5, 5.5, W - 11, H - 11);
 
             ctx.fillStyle = rgba(ac, 0.95);
-            rr(ctx, 6, me.y, PW, PH, 3.5); ctx.fill();
+            rr(ctx, W - 6 - PW, me.y, PW, PH, 3.5); ctx.fill();
             ctx.fillStyle = rgba(ac, 0.5);
-            rr(ctx, W - 6 - PW, ta.y, PW, PH, 3.5); ctx.fill();
+            rr(ctx, 6, ta.y, PW, PH, 3.5); ctx.fill();
 
             ctx.fillStyle = rgba(ac, 0.9);
             ctx.beginPath(); ctx.arc(ball.x, ball.y, BR, 0, Math.PI * 2); ctx.fill();
@@ -506,7 +568,7 @@
                 taTimer++;
                 if (taTimer > 34) {
                     taTimer = 0;
-                    taJitter = ball.vx > 0 ? (Math.random() * 34 - 17) : (Math.random() * 10 - 5);
+                    taJitter = ball.vx < 0 ? (Math.random() * 34 - 17) : (Math.random() * 10 - 5);
                 }
                 const want = Math.max(4, Math.min(H - PH - 4, ball.y - PH / 2 + taJitter));
                 ta.y += Math.max(-3.9, Math.min(3.9, want - ta.y));
@@ -517,24 +579,24 @@
                     ball.x += ball.vx;
                     ball.y += ball.vy;
                     if (ball.y < 9 || ball.y > H - 9) { ball.vy = -ball.vy; ball.y = Math.max(9, Math.min(H - 9, ball.y)); }
-                    // 我的拍子
-                    if (ball.vx < 0 && ball.x - BR <= 6 + PW && ball.x - BR > 2 &&
+                    // 我的拍子（右边）
+                    if (ball.vx > 0 && ball.x + BR >= W - 6 - PW && ball.x + BR < W - 2 &&
                         ball.y >= me.y - BR && ball.y <= me.y + PH + BR) {
-                        ball.x = 6 + PW + BR;
-                        ball.vx = Math.min(4.6, Math.abs(ball.vx) * 1.04);
+                        ball.x = W - 6 - PW - BR;
+                        ball.vx = -Math.min(4.6, Math.abs(ball.vx) * 1.04);
                         ball.vy += (ball.y - (me.y + PH / 2)) * 0.06;
                         ball.vy = Math.max(-3.6, Math.min(3.6, ball.vy));
                     }
-                    // 他的拍子
-                    if (ball.vx > 0 && ball.x + BR >= W - 6 - PW && ball.x + BR < W - 2 &&
+                    // 他的拍子（左边）
+                    if (ball.vx < 0 && ball.x - BR <= 6 + PW && ball.x - BR > 2 &&
                         ball.y >= ta.y - BR && ball.y <= ta.y + PH + BR) {
-                        ball.x = W - 6 - PW - BR;
-                        ball.vx = -Math.min(4.6, Math.abs(ball.vx) * 1.04);
+                        ball.x = 6 + PW + BR;
+                        ball.vx = Math.min(4.6, Math.abs(ball.vx) * 1.04);
                         ball.vy += (ball.y - (ta.y + PH / 2)) * 0.05;
                         ball.vy = Math.max(-3.6, Math.min(3.6, ball.vy));
                     }
-                    if (ball.x < -6) point('ta');
-                    else if (ball.x > W + 6) point('me');
+                    if (ball.x < -6) point('me');
+                    else if (ball.x > W + 6) point('ta');
                 }
             }
             draw();

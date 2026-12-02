@@ -11,24 +11,28 @@
 
     const STORE_KEY = 'home_togetherDate';
 
+    const PER_PAGE = 8;
+
     const APPS = [
-        { key: 'chat', icon: 'fa-comment-dots', label: '聊天', page: 1, action: () => openChatList() },
-        { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', page: 1, action: () => triggerLegacy('envelope-function') },
-        { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', page: 1, action: () => openMoments() },
-        { key: 'music', icon: 'fa-music', label: '音乐', page: 1, action: () => openMusicRoom() },
-        { key: 'novel', icon: 'fa-book-open-reader', label: '小说', page: 1, action: () => openNovelRoom() },
-        { key: 'game', icon: 'fa-gamepad', label: '游戏', page: 1, action: () => openGameRoom() },
-        { key: 'calendar', icon: 'fa-calendar-days', label: '日历', page: 1, action: () => triggerLegacy('mood-function') },
-        { key: 'anniversary', icon: 'fa-heart', label: '纪念日', page: 1, action: () => triggerLegacy('anniversary-function') },
-        { key: 'farm', icon: 'fa-seedling', label: '菜地', page: 2, action: () => openFarm() },
-        { key: 'shop', icon: 'fa-store', label: '商城', page: 2, action: () => openShop() },
-        { key: 'mailbox', icon: 'fa-at', label: '邮箱', page: 2, action: () => openMailbox() },
-        { key: 'treasure', icon: 'fa-gem', label: '宝贝', page: 2, action: () => openTreasure() },
-        { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', page: 2, action: () => triggerLegacy('fortune-lenormand-function') },
-        { key: 'favorites', icon: 'fa-bookmark', label: '收藏', page: 2, action: () => openFavorites() },
-        { key: 'ledger', icon: 'fa-wallet', label: '记账', page: 2, action: () => openTool('openLedger') },
-        { key: 'period', icon: 'fa-droplet', label: '经期', page: 2, action: () => openTool('openPeriod') },
-        { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', page: 3, action: () => openSurvey() }
+        { key: 'chat', icon: 'fa-comment-dots', label: '聊天', action: () => openChatList() },
+        { key: 'profile', icon: 'fa-id-card', label: '他的信息', action: () => openPartnerProfile() },
+        { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', action: () => triggerLegacy('envelope-function') },
+        { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', action: () => openMoments() },
+        { key: 'music', icon: 'fa-music', label: '音乐', action: () => openMusicRoom() },
+        { key: 'novel', icon: 'fa-book-open-reader', label: '小说', action: () => openNovelRoom() },
+        { key: 'game', icon: 'fa-gamepad', label: '游戏', action: () => openGameRoom() },
+        { key: 'calendar', icon: 'fa-calendar-days', label: '日历', action: () => triggerLegacy('mood-function') },
+        { key: 'anniversary', icon: 'fa-heart', label: '纪念日', action: () => triggerLegacy('anniversary-function') },
+        { key: 'farm', icon: 'fa-tractor', label: '农场', action: () => openFarm() },
+        { key: 'shop', icon: 'fa-store', label: '商城', action: () => openShop() },
+        { key: 'mailbox', icon: 'fa-at', label: '邮箱', action: () => openMailbox() },
+        { key: 'treasure', icon: 'fa-gem', label: '宝贝', action: () => openTreasure() },
+        { key: 'fortune', icon: 'fa-star-and-crescent', label: '占卜', action: () => triggerLegacy('fortune-lenormand-function') },
+        { key: 'favorites', icon: 'fa-bookmark', label: '收藏', action: () => openFavorites() },
+        { key: 'ledger', icon: 'fa-wallet', label: '记账', action: () => openTool('openLedger') },
+        { key: 'period', icon: 'fa-droplet', label: '经期', action: () => openTool('openPeriod') },
+        { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', action: () => openSurvey() },
+        { key: 'timegap', icon: 'fa-clock', label: '时差', action: () => openTimeGap() }
     ];
 
     const QUOTES = [
@@ -400,12 +404,8 @@
                 <div id="hs-work-slot"></div>
 
                 <div class="hs-pager" id="hs-pager">
-                    <div class="hs-track" id="hs-track">
-                        <div class="hs-page"><div class="hs-grid" data-page="1"></div></div>
-                        <div class="hs-page"><div class="hs-grid" data-page="2"></div></div>
-                        <div class="hs-page"><div class="hs-grid" data-page="3"></div></div>
-                    </div>
-                    <div class="hs-dots" id="hs-dots"><i class="active"></i><i></i><i></i></div>
+                    <div class="hs-track" id="hs-track"></div>
+                    <div class="hs-dots" id="hs-dots"></div>
                 </div>
                 <div class="hs-grid-tip">长按图标换图 · 长按头像组件换背景 · 长按空白处换壁纸</div>
 
@@ -418,33 +418,54 @@
         built = true;
     }
 
-    function renderGrid() {
-        document.querySelectorAll('#home-screen .hs-grid').forEach(grid => {
-            const page = Number(grid.dataset.page) || 1;
-            grid.innerHTML = APPS.filter(a => a.page === page).map(app => {
-                const custom = icons[app.key];
-                const inner = custom
-                    ? `<img src="${esc(custom)}" alt="">`
-                    : `<i class="fas ${app.icon}"></i>`;
-                return `
+    function appHTML(app) {
+        const custom = icons[app.key];
+        const inner = custom
+            ? `<img src="${esc(custom)}" alt="">`
+            : `<i class="fas ${app.icon}"></i>`;
+        return `
                 <button class="hs-app" data-app="${app.key}">
                     <span class="hs-app-icon${custom ? ' hs-app-icon-custom' : ''}">${inner}</span>
                     <span class="hs-app-label">${app.label}</span>
                 </button>`;
-            }).join('');
-        });
+    }
+
+    /* 每页 8 个，多出来的往后顺延 */
+    function renderGrid() {
+        const track = document.getElementById('hs-track');
+        const dots = document.getElementById('hs-dots');
+        if (!track) return;
+
+        const pages = [];
+        for (let i = 0; i < APPS.length; i += PER_PAGE) pages.push(APPS.slice(i, i + PER_PAGE));
+
+        track.innerHTML = pages.map(list => `
+            <div class="hs-page"><div class="hs-grid">${list.map(appHTML).join('')}</div></div>`).join('');
+
+        if (dots) dots.innerHTML = pages.map((_, i) => `<i${i === 0 ? ' class="active"' : ''}></i>`).join('');
+
+        currentPage = 1;
+        const pager = document.getElementById('hs-pager');
+        if (pager) pager.scrollLeft = 0;
     }
 
     function openFarm() {
         if (window.Farm && typeof window.Farm.open === 'function') {
             window.Farm.open();
         } else {
-            showNotification('菜地还没加载好', 'warning', 2200);
+            showNotification('农场还没加载好', 'warning', 2200);
         }
     }
 
-    function openShop() {
-        if (window.Shop && typeof window.Shop.open === 'function') {
+    function openPartnerProfile() {
+        if (window.PartnerProfile && typeof window.PartnerProfile.open === 'function') {
+            window.PartnerProfile.open();
+        } else {
+            showNotification('他的信息还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openShop() {        if (window.Shop && typeof window.Shop.open === 'function') {
             window.Shop.open();
         } else {
             showNotification('商城还没加载好', 'warning', 2200);
@@ -456,6 +477,14 @@
             window.Survey.open();
         } else {
             showNotification('问卷还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openTimeGap() {
+        if (window.TimeGap && typeof window.TimeGap.open === 'function') {
+            window.TimeGap.open();
+        } else {
+            showNotification('时差还没加载好', 'warning', 2200);
         }
     }
 

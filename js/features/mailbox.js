@@ -14,7 +14,7 @@
         tickMs: 4 * 60 * 1000,
         tickChance: 0.08,
         cooldown: 30 * 60 * 1000,
-        replyBackChance: 0.45,
+        replyBackChance: 0.62,
         newReplyChance: 0.5,      // 我主动寄出去之后，他回信的概率
         maxMails: 60
     };
@@ -532,26 +532,83 @@
         render();
 
         if (Math.random() < CFG.replyBackChance) {
-            const delay = 45000 + Math.random() * 105000;
-            setTimeout(() => {
-                load();
-                const box = S.boxes.find(b => b.id === 'me') || S.boxes[0];
-                const back = addMail({
-                    boxId: box.id,
-                    fromName: m.fromName,
-                    fromAddr: m.fromAddr || '',
-                    toName: myName(),
-                    subject: 'Re: ' + m.subject,
-                    body: CARD_MARK + (cardLine() || pick(CLOSINGS)),
-                    kind: 'mail'
-                });
-                if (screen && !screen.classList.contains('mb-hidden')) render();
-                sysMsg(`「${back.fromName}」回了你的邮件`);
-                toast('有一封回信');
-            }, delay);
+            const delay = 15000 + Math.random() * 30000;
+            queueReply({
+                boxId: (S.boxes.find(b => b.id === 'me') || S.boxes[0] || {}).id,
+                fromName: m.fromName,
+                fromAddr: m.fromAddr || '',
+                subject: 'Re: ' + m.subject,
+                body: CARD_MARK + (cardLine() || pick(CLOSINGS)),
+                dueAt: Date.now() + delay
+            });
+            toast('发出去了，等他回');
         } else {
             toast('发出去了');
         }
+    }
+
+    /* ---------- 待回信：写进本地，刷新、退出再进来也能收到 ---------- */
+    function pendKey() {
+        try { return getStorageKey('mailPending'); } catch (e) { return 'mailPending'; }
+    }
+
+    function loadPending() {
+        try {
+            const a = JSON.parse(localStorage.getItem(pendKey()) || '[]');
+            return Array.isArray(a) ? a : [];
+        } catch (e) { return []; }
+    }
+
+    function savePending(list) {
+        try { localStorage.setItem(pendKey(), JSON.stringify((list || []).slice(-8))); } catch (e) { }
+    }
+
+    let pendTimer = null;
+
+    function queueReply(item) {
+        if (!item || !item.dueAt) return;
+        const list = loadPending();
+        list.push(item);
+        savePending(list);
+        schedulePending();
+    }
+
+    function schedulePending() {
+        if (pendTimer) { clearTimeout(pendTimer); pendTimer = null; }
+        const list = loadPending();
+        if (!list.length) return;
+        const next = Math.min.apply(null, list.map(x => Number(x.dueAt) || 0));
+        const wait = Math.max(1200, next - Date.now());
+        pendTimer = setTimeout(() => { pendTimer = null; deliverPending(); }, Math.min(wait, 10 * 60 * 1000));
+    }
+
+    function deliverPending() {
+        const list = loadPending();
+        if (!list.length) { schedulePending(); return; }
+        const now = Date.now();
+        const rest = [];
+        let arrived = 0;
+        list.forEach((it) => {
+            if ((Number(it.dueAt) || 0) > now) { rest.push(it); return; }
+            load();
+            const box = S.boxes.find(b => b.id === it.boxId) || S.boxes.find(b => b.id === 'me') || S.boxes[0];
+            if (!box) { arrived++; return; }
+            const back = addMail({
+                boxId: box.id,
+                fromName: it.fromName,
+                fromAddr: it.fromAddr || '',
+                toName: myName(),
+                subject: it.subject || 'Re: 来信',
+                body: it.body || (CARD_MARK + pick(CLOSINGS)),
+                kind: 'mail'
+            });
+            if (screen && !screen.classList.contains('mb-hidden')) render();
+            sysMsg(`「${back.fromName}」回了你的邮件`);
+            arrived++;
+        });
+        savePending(rest);
+        if (arrived) toast(arrived > 1 ? '有 ' + arrived + ' 封回信' : '有一封回信');
+        schedulePending();
     }
 
     /* ---------- 长按删除邮箱角色 ---------- */
@@ -720,6 +777,9 @@
             if (Math.random() < CFG.bootChance) taSend(false);
         }, CFG.bootDelay);
         setInterval(() => { maybeTaMail(false); }, CFG.tickMs);
+        // 上次没等到点的回信，进来就补
+        setTimeout(deliverPending, 1500);
+        setInterval(deliverPending, 45 * 1000);
     }
 
     if (document.readyState === 'loading') {

@@ -109,8 +109,9 @@
 
     /**
      * page = 0 本周（周一起算），-1 上周，1 下周……
-     * 今天之后的日子 work/sleep 给 null：还没有发生，不显示也不统计。
-     * 当天的数值是整天定稿的，只在当晚 24:00 翻篇，白天不会一直长。
+     * 数字只在「这一天过完」之后才出：今天的格子到今晚 24:00 才落数，
+     * 第二天不会跟着一起出，要等第二天自己过完。
+     * 睡眠记的是昨晚那一觉，早上已经睡完，所以当天就能看。
      */
     function daysFor(page) {
         const today = midnight(new Date());
@@ -122,10 +123,8 @@
             const isFuture = off > 0;
             const isToday = off === 0;
             let work = null, sleep = null;
-            if (!isFuture) {
-                work = dayHours(d);
-                sleep = daySleep(d);   // 记的是昨晚到今早那一觉，已经睡完了
-            }
+            if (off < 0) work = dayHours(d);            // 过完一天才落数
+            if (!isFuture) sleep = daySleep(d);
             out.push({
                 date: d, off: off, isToday: isToday, isFuture: isFuture,
                 label: WEEK_LABEL[d.getDay()], work: work, sleep: sleep
@@ -134,9 +133,19 @@
         return out;
     }
 
+    function lastDoneHours() {
+        const today = midnight(new Date());
+        return dayHours(shift(today, -1));
+    }
+
     function todayHours() {
         const t = daysFor(0).find(d => d.isToday);
         return t && t.work != null ? t.work : 0;
+    }
+
+    /* 主页小条显示的是「昨天」的定稿数 */
+    function doneHours() {
+        return lastDoneHours();
     }
 
     function todaySleep() {
@@ -175,7 +184,7 @@
         widget.title = '看对方的作息分布';
         widget.innerHTML = `
             <i class="fas fa-briefcase"></i>
-            <span id="hs-work-sub">今天 · 工作</span>
+            <span id="hs-work-sub">昨天 · 工作</span>
             <em><b id="hs-work-hours">0</b> h</em>
             <i class="fas fa-chevron-right"></i>`;
         slot.appendChild(widget);
@@ -185,7 +194,9 @@
 
     function refreshWidget() {
         const h = document.getElementById('hs-work-hours');
-        if (h) h.textContent = fmt(todayHours());
+        if (h) h.textContent = fmt(doneHours());
+        const sub = document.getElementById('hs-work-sub');
+        if (sub) sub.textContent = '昨天 · 工作';
     }
 
     /* ---------- 分布图 ---------- */
@@ -207,7 +218,7 @@
             const label = `<span class="wv-day">${d.label}</span>`;
             if (v == null) {
                 return `
-                <div class="wv-col is-future">
+                <div class="wv-col ${d.isFuture ? 'is-future' : 'is-pending'}">
                     <span class="wv-val">—</span>
                     <div class="wv-bar-wrap"><div class="wv-slot"></div></div>
                     ${label}
@@ -224,7 +235,7 @@
                 </div>`;
         }).join('');
 
-        const scope = page === 0 ? '本周到现在' : '当周';
+        const scope = page === 0 ? '已过完的这几天' : '当周';
         const foot = vals.length
             ? `${scope} <b>${Math.round(total * 10) / 10}</b> 小时 · 日均 <b>${Math.round(avg * 10) / 10}</b> 小时`
             : '这一周还没到，先不算';
@@ -236,6 +247,8 @@
     function headValue(list, key) {
         const t = list.find(d => d.isToday);
         if (t && t[key] != null) return { val: t[key], label: '今天' };
+        const y = list.find(d => d.off === -1);
+        if (y && y[key] != null) return { val: y[key], label: '昨天' };
         const vals = list.map(d => d[key]).filter(v => v != null);
         if (!vals.length) return { val: null, label: '还没到' };
         const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
@@ -287,10 +300,11 @@
         const body = mask.querySelector('#wv-body');
         if (body) {
             const hasFuture = list.some(d => d.isFuture);
+            const workPending = list.some(d => d.isToday && d.work == null);
             body.innerHTML =
                 sectionHTML('fa-briefcase', '工作时长', headValue(list, 'work'), chartHTML(list, 'work', wc)) +
                 sectionHTML('fa-moon', '睡眠时长', headValue(list, 'sleep'), chartHTML(list, 'sleep', sc)) +
-                (hasFuture ? `<div class="wv-hint">还没到的日子先空着，过完再算</div>` : '');
+                ((hasFuture || workPending) ? `<div class="wv-hint">每天的工作时长等这一天过完才出，第二天的要等它自己过完</div>` : '');
         }
         const rows = mask.querySelector('.wv-colors');
         if (rows) {

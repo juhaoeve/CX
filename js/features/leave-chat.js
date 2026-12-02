@@ -89,7 +89,7 @@
             if (Math.random() < CFG.myStayChance) {
                 taSay(pick(['别走啊。', '等一下，我还没说完。', '在吗？', '……你真走了。']));
             } else {
-                taSay(pick(['那你去忙吧。', '哦。', '随便你。', '嗯，拜拜。']));
+                taSay(pick(['那你去忙吧。', '哦。', '嗯，拜拜。']));
             }
         }, 700 + Math.random() * 700);
 
@@ -118,8 +118,8 @@
         st.taAwayAt = Date.now();
         saveState(st);
 
-        setPartnerStatus('已离开', true);
-        sysText('「' + partnerName() + '」不想聊了，退出了聊天');
+        setPartnerStatus('已下线', true);
+        sysText('「' + partnerName() + '」退出了聊天');
 
         setTimeout(() => {
             const s = getState();

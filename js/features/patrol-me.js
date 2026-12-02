@@ -17,7 +17,8 @@
         pleaPass: 0.8,           // 求饶被放过的概率
         ignoreAngry: 0.5,        // 无视之后对方生气的概率
         lockChance: 0.6,         // 生气之后再锁屏的概率
-        lockSeconds: 30
+        lockSeconds: 30,
+        pleaChance: 0.6          // 锁屏上求饶被放过的概率（只有一次机会）
     };
 
     function key() {
@@ -125,8 +126,27 @@
                 <div class="pm-lock-title">「${partnerName()}」把手机锁了</div>
                 <div class="pm-lock-num" id="pm-lock-num">${Math.ceil(total / 1000)}</div>
                 <div class="pm-lock-sub">等一会儿再解锁</div>
+                <button class="pm-lock-plea" id="pm-lock-plea" type="button">求饶一次</button>
             </div>`;
         document.body.appendChild(lockEl);
+
+        const pleaBtn = lockEl.querySelector('#pm-lock-plea');
+        if (pleaBtn) {
+            pleaBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (pleaBtn.disabled) return;
+                pleaBtn.disabled = true;
+                if (Math.random() < CFG.pleaChance) {
+                    unlock();
+                    sysText('你跟他求了饶，锁开了');
+                    setTimeout(() => taSay(cardLine() || pick(['行吧，这次算了。', '下次记得回我。', '开了。'])), 500);
+                } else {
+                    pleaBtn.textContent = '他不为所动';
+                    pleaBtn.classList.add('is-off');
+                }
+            });
+        }
 
         const num = lockEl.querySelector('#pm-lock-num');
         lockTimer = setInterval(() => {

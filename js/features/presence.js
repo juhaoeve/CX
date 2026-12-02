@@ -32,6 +32,20 @@
 
     function rand(a, b) { return a + Math.random() * (b - a); }
 
+    function setOnline() {
+        var box = document.getElementById('partner-status');
+        if (box) {
+            var span = box.querySelector('span') || box;
+            span.textContent = '在线';
+            box.classList.remove('is-away');
+        }
+        try {
+            var k = (typeof getStorageKey === 'function') ? getStorageKey('chatLeave') : 'chatLeave';
+            var st = JSON.parse(localStorage.getItem(k) || '{}') || {};
+            if (st.taAwayAt) { st.taAwayAt = 0; localStorage.setItem(k, JSON.stringify(st)); }
+        } catch (e) { }
+    }
+
     function online() {
         var name = partnerName();
         var msg = {
@@ -45,6 +59,7 @@
             if (typeof addMessage === 'function') addMessage(msg);
             else if (typeof window.addMessage === 'function') window.addMessage(msg);
         } catch (e) { }
+        setOnline();
         var s = load();
         s.at = Date.now();
         save(s);

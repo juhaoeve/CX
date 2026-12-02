@@ -179,7 +179,7 @@
                 <!-- 贪吃蛇 -->
                 <div class="gm-view gm-body" id="gm-view-snake" style="display:none;">
                     <div class="gm-opp" id="sn-opp"></div>
-                    <div class="gm-status" id="sn-status">吃果子变长，撞墙或者咬到自己就结束</div>
+                    <div class="gm-status" id="sn-status">两条蛇抢一颗果子，谁先撞谁输</div>
                     <div class="arc-root" id="arc-snake-root"></div>
                     <div class="gm-talks" id="sn-talks"></div>
                 </div>
@@ -195,7 +195,7 @@
                 <!-- 乒乓对决 -->
                 <div class="gm-view gm-body" id="gm-view-pong" style="display:none;">
                     <div class="gm-opp" id="pn-opp"></div>
-                    <div class="gm-status" id="pn-status">按住球场上下拖动，先拿 5 分的人赢</div>
+                    <div class="gm-status" id="pn-status">右边是你的拍子，先拿 5 分的人赢</div>
                     <div class="arc-root" id="arc-pong-root"></div>
                     <div class="gm-talks" id="pn-talks"></div>
                 </div>
@@ -1258,7 +1258,9 @@
 
     const partnerAsk = { gk: null, tt: null };
 
-    function talkId(prefix) { return prefix === 'gk' ? 'gk-talks' : 'tt-talks'; }
+    function talkId(prefix) {
+        return { gk: 'gk-talks', tt: 'tt-talks', gm: 'gm-talks', fc: 'fc-talks', sn: 'sn-talks', st: 'st-talks', pn: 'pn-talks' }[prefix] || '';
+    }
 
     function pushTalk(prefix, text, who) {
         const box = document.getElementById(talkId(prefix));
@@ -1767,7 +1769,10 @@
     /* ============================================================
        游戏内聊天
        ============================================================ */
-    const TALKS_OF = { gomoku: 'gk-talks', ttt: 'tt-talks', draw: 'gm-talks', fly: 'fc-talks' };
+    const TALKS_OF = {
+        gomoku: 'gk-talks', ttt: 'tt-talks', draw: 'gm-talks', fly: 'fc-talks',
+        snake: 'sn-talks', stack: 'st-talks', pong: 'pn-talks'
+    };
 
     function chatSay(text, who, name) {
         const id = TALKS_OF[view];
@@ -1825,6 +1830,25 @@
         }
     }
 
+    /* 玩着玩着，他自己会从字卡库里挑一句发过来 */
+    let driftTimer = null;
+    function startCardDrift() {
+        if (driftTimer) return;
+        driftTimer = setInterval(() => {
+            try {
+                if (!sheet || sheet.classList.contains('rs-hidden')) return;
+                if (!TALKS_OF[view]) return;
+                if (Math.random() > 0.26) return;
+                const line = strictCardLine(44);
+                if (!line) return;
+                const who = (view === 'fly' && fcPlayers.length > 2)
+                    ? fcPlayers[1 + Math.floor(Math.random() * (fcPlayers.length - 1))]
+                    : null;
+                chatSay(line, 'ta', who ? who.name : '');
+            } catch (e) { }
+        }, 18000);
+    }
+
     /* ============================================================
        开关
        ============================================================ */
@@ -1832,6 +1856,7 @@
         build();
         sheet.classList.remove('rs-hidden');
         showView('lobby');
+        startCardDrift();
         const last = loadLastPartner();
         if (last) partner = last;
     }

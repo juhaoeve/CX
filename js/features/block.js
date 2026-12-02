@@ -13,7 +13,9 @@
         taBegAfter: 40 * 1000,      // 我拉黑他之后，隔 40 秒就开始求
         taBegChance: 0.45,          // 每 1 分钟掷一次
         taBegTickMs: 60 * 1000,
-        taBegLimit: 3               // 最多求三次
+        taBegLimit: 3,              // 最多求三次
+        taBegInstant: 0.55,         // 他一发现被拉黑，立刻求一次
+        taBegInstantMs: 6000        // 发现后几秒内
     };
 
     var TA_BLOCK_LINES = [
@@ -234,6 +236,7 @@
                         st.byMe = true; st.atMe = Date.now(); st.beg = 0; st.begAt = 0; save();
                         sysText('你把「' + partnerName() + '」拉黑了');
                         renderBar();
+                        setTimeout(begInstant, CFG.taBegInstantMs + Math.random() * 6000);
                     }
                 },
                 { label: '算了', run: null }
@@ -299,17 +302,35 @@
         var since = Math.max(Number(s.atMe) || 0, Number(s.begAt) || 0);
         if (Date.now() - since < CFG.taBegAfter) return false;
         if (Math.random() > CFG.taBegChance) return false;
+        begSay();
+        return true;
+    }
 
+    /* 说一句求饶 —— 拉黑期间这条必须能显示出来 */
+    function begSay() {
+        var s = load();
         s.beg = (Number(s.beg) || 0) + 1;
         s.begAt = Date.now();
         save();
-
-        setTimeout(function () { taSay(pick(TA_BEG_LINES)); }, 300);
+        try { if (window.TalkGate) window.TalkGate.permit(); } catch (e) { }
+        setTimeout(function () {
+            try { if (window.TalkGate) window.TalkGate.permit(); } catch (e) { }
+            taSay(pick(TA_BEG_LINES));
+        }, 300);
         setTimeout(function () {
             sysText('「' + partnerName() + '」在求你把他放出来 —— 点上面的「解除」');
             renderBar();
         }, 1800);
         return true;
+    }
+
+    /* 刚被拉黑的那一下，他有概率立刻发现并求饶 */
+    function begInstant() {
+        var s = load();
+        if (!s.byMe) return;
+        if ((Number(s.beg) || 0) >= CFG.taBegLimit) return;
+        if (Math.random() > CFG.taBegInstant) return;
+        begSay();
     }
 
     /* ---------------- 拦截发送 ---------------- */
@@ -407,7 +428,11 @@
 
     window.BlockFeature = {
         open: openBlockDialog,
-        block: function () { var s = load(); s.byMe = true; s.atMe = Date.now(); save(); renderBar(); },
+        block: function () {
+            var s = load();
+            s.byMe = true; s.atMe = Date.now(); s.beg = 0; s.begAt = 0; save(); renderBar();
+            setTimeout(begInstant, CFG.taBegInstantMs + Math.random() * 6000);
+        },
         unblock: unblockByMe,
         taBlock: taBlocksMe,
         taUnblock: taUnblocksMe,
