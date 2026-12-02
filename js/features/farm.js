@@ -61,6 +61,15 @@
         fertBoost: 0.28,
         feedBoost: 0.15,
         feedPrice: 8,
+        /* 鱼和牲口的照料：撒饵 / 换水 / 添水 / 刷毛 */
+        fishBaitMax: 3,
+        fishBaitBoost: 0.14,
+        fishWaterMax: 2,
+        fishWaterBoost: 0.18,
+        petWaterMax: 3,
+        petWaterBoost: 0.10,
+        petBrushMax: 2,
+        petBrushBoost: 0.14,
         taOnlineChance: 0.28,
         taOnlineTickMs: 100 * 1000,
         taHarvestChance: 0.45,
@@ -75,14 +84,12 @@
 
     let S = null;
     let screen = null;
-    let storeKeyCache = null;
 
     function storeKey() {
-        if (storeKeyCache) return storeKeyCache;
         try {
-            if (typeof getStorageKey === 'function') storeKeyCache = getStorageKey(KEY_NAME);
+            if (typeof getStorageKey === 'function') return getStorageKey(KEY_NAME);
         } catch (e) { }
-        return storeKeyCache || 'farm';
+        return null;
     }
 
     function partnerName() {
@@ -124,8 +131,8 @@
         };
     }
 
-    function emptyFish() { return { kind: null, at: 0, readyAt: 0 }; }
-    function emptySlot() { return { kind: null, at: 0, readyAt: 0, fed: 0, rounds: 0 }; }
+    function emptyFish() { return { kind: null, at: 0, readyAt: 0, bait: 0, water: 0 }; }
+    function emptySlot() { return { kind: null, at: 0, readyAt: 0, fed: 0, rounds: 0, water: 0, brush: 0 }; }
 
     function freshState() {
         return {
@@ -158,7 +165,7 @@
     function migrate(old) {
         const base = freshState();
         if (!old || typeof old !== 'object') return base;
-        base.coins = Number(old.coins) || START_COINS;
+        base.coins = Number.isFinite(Number(old.coins)) ? Number(old.coins) : START_COINS;
         base.bag = old.bag || {};
         base.harvested = old.harvested || {};
         base.stock = old.stock || {};
@@ -213,14 +220,19 @@
         base.ask = (old.ask && typeof old.ask === 'object' && old.ask.type) ? old.ask : null;
         base.askAt = Number(old.askAt) || 0;
         base.refused = Number(old.refused) || 0;
+        base.moneyAskAt = Number(old.moneyAskAt) || 0;
         return base;
     }
 
     function load() {
         if (S) return S;
+        const key = storeKey();
+        S = freshState();
+        /* 会话还没就绪时先给个空的，但那种状态绝不回写（见 save） */
+        if (!key) return S;
         try {
-            const raw = localStorage.getItem(storeKey());
-            S = migrate(raw ? JSON.parse(raw) : null);
+            const raw = localStorage.getItem(key);
+            if (raw) S = migrate(JSON.parse(raw));
         } catch (e) {
             S = freshState();
         }
@@ -228,7 +240,9 @@
     }
 
     function save() {
-        try { localStorage.setItem(storeKey(), JSON.stringify(S)); } catch (e) { }
+        const key = storeKey();
+        if (!key) return;
+        try { localStorage.setItem(key, JSON.stringify(S)); } catch (e) { }
     }
 
     function addLog(text) {
@@ -313,8 +327,38 @@
         return true;
     }
 
-    function killBug(p) {
-        if (!hasBug(p, Date.now())) return false;
+    /* ---------- 照料：鱼塘 / 牧场 ---------- */
+    function careFish(f, kind) {
+        if (!f.kind || fishReady(f, Date.now())) return false;
+        if (kind === 'bait') {
+            if (Number(f.bait || 0) >= CFG.fishBaitMax) return false;
+            f.bait = Number(f.bait || 0) + 1;
+            shrink(f, CFG.fishBaitBoost);
+        } else {
+            if (Number(f.water || 0) >= CFG.fishWaterMax) return false;
+            f.water = Number(f.water || 0) + 1;
+            shrink(f, CFG.fishWaterBoost);
+        }
+        save();
+        return true;
+    }
+
+    function careAnimal(a, kind) {
+        if (!a.kind || animalReady(a, Date.now())) return false;
+        if (kind === 'water') {
+            if (Number(a.water || 0) >= CFG.petWaterMax) return false;
+            a.water = Number(a.water || 0) + 1;
+            shrink(a, CFG.petWaterBoost);
+        } else {
+            if (Number(a.brush || 0) >= CFG.petBrushMax) return false;
+            a.brush = Number(a.brush || 0) + 1;
+            shrink(a, CFG.petBrushBoost);
+        }
+        save();
+        return true;
+    }
+
+    function killBug(p) {        if (!hasBug(p, Date.now())) return false;
         p.bugDone = true;
         p.bugAt = 0;
         save();
@@ -411,6 +455,7 @@
         if (readyCells().length && Math.random() < CFG.taHarvestChance) acted = taHarvestOne(false) || acted;
         else if (Math.random() <= CFG.taOnlineChance) acted = taCareOne(false) || acted;
         if (maybeAsk()) acted = true;
+        if (Math.random() <= 0.22 && heBuySomething()) acted = true;
         if (acted) {
             save();
             if (screen && !screen.classList.contains('fm-hidden')) render(true);
@@ -595,7 +640,7 @@
         const slot = p.fish.find(x => !x.kind);
         if (!slot) { notify('这个塘满了'); return false; }
         S.coins -= f.price;
-        Object.assign(slot, { kind: kind, at: Date.now(), readyAt: Date.now() + f.min * 60 * 1000 });
+        Object.assign(slot, { kind: kind, at: Date.now(), readyAt: Date.now() + f.min * 60 * 1000, bait: 0, water: 0 });
         save();
         return true;
     }
@@ -635,7 +680,9 @@
             at: Date.now(),
             readyAt: Date.now() + a.min * 60 * 1000,
             fed: 0,
-            rounds: 0
+            rounds: 0,
+            water: 0,
+            brush: 0
         });
         save();
         return true;
@@ -687,10 +734,28 @@
             at: Date.now(),
             readyAt: Date.now() + meta.min * 60 * 1000,
             fed: 0,
-            rounds: Number(a.rounds || 0) + 1
+            rounds: Number(a.rounds || 0) + 1,
+            water: 0,
+            brush: 0
         });
         save();
         return { meta, qty };
+    }
+
+    /* 卖掉一只牲口：退回一半买价，空出槽位 */
+    function animalSellPrice(meta) {
+        return Math.max(10, Math.round(meta.price * 0.5));
+    }
+
+    function sellAnimal(item) {
+        const a = item.a;
+        if (!a || !a.kind) return null;
+        const meta = ANIMALS[a.kind];
+        const back = animalSellPrice(meta);
+        S.coins = Number(S.coins || 0) + back;
+        Object.assign(a, emptySlot());
+        save();
+        return { meta, back };
     }
 
     /* ---------- 价格 / 卖出 ---------- */
@@ -709,6 +774,129 @@
     function stockList() {
         const keys = Object.keys(S.stock).filter(k => Number(S.stock[k]) > 0);
         return keys.map(k => ({ name: k, count: Number(S.stock[k]), price: sellOf(k) }));
+    }
+
+    /* ---------- TA 自己在农场买点东西 ---------- */
+    function heBuySomething() {
+        load();
+        const t = Date.now();
+        const opts = [];
+        if (S.feed < 4) opts.push('feed');
+        if (emptyFishSpots().length) opts.push('fish');
+        if (emptyCellSpots().length) opts.push('seed');
+        const freeBarn = S.barns.findIndex((b) => b.slots.some((a) => !a.kind));
+        if (freeBarn >= 0) opts.push('animal');
+        if (!opts.length) return false;
+
+        const pick = opts[Math.floor(Math.random() * opts.length)];
+        let line = '';
+
+        if (pick === 'feed') {
+            S.feed += 5;
+            line = `「${partnerName()}」自己买了捆饲料放进仓里（5 份）`;
+        } else if (pick === 'fish') {
+            const spots = emptyFishSpots();
+            const cur = spots[Math.floor(Math.random() * spots.length)];
+            const kinds = Object.keys(FISH).sort((a, b) => FISH[a].price - FISH[b].price);
+            const kind = kinds[0];
+            Object.assign(cur.f, { kind: kind, at: t, readyAt: t + FISH[kind].min * 60 * 1000, bait: 0, water: 0 });
+            line = `「${partnerName()}」自己掏钱买了一条${FISH[kind].name}苗，放进 ${cur.pi + 1} 号塘`;
+        } else if (pick === 'seed') {
+            const spots = emptyCellSpots();
+            const cur = spots[Math.floor(Math.random() * spots.length)];
+            const keys = Object.keys(CROPS);
+            const key = keys[Math.floor(Math.random() * keys.length)];
+            plant(cur.p, key, t);
+            line = `「${partnerName()}」自己买了包${CROPS[key].name}种子，在空地上种下了`;
+        } else {
+            const barn = S.barns[freeBarn];
+            const si = barn.slots.findIndex((a) => !a.kind);
+            const kinds = Object.keys(ANIMALS)
+                .filter((k) => ANIMALS[k].barn === (freeBarn === 0 ? 'poultry' : 'livestock'))
+                .sort((a, b) => ANIMALS[a].price - ANIMALS[b].price);
+            const kind = kinds[0];
+            const meta = ANIMALS[kind];
+            Object.assign(barn.slots[si], {
+                kind: kind,
+                at: t,
+                readyAt: t + meta.min * 60 * 1000,
+                fed: 0,
+                rounds: 0,
+                water: 0,
+                brush: 0
+            });
+            line = `「${partnerName()}」往${freeBarn === 0 ? '禽舍' : '畜舍'}里牵进来一只${meta.name}`;
+        }
+
+        addLog(line);
+        save();
+        notify(line);
+        return true;
+    }
+
+    /* ---------- 金币：自己投 / 让他给 ---------- */
+    const INVEST_STEPS = [100, 500, 2000];
+    const MONEY_COOLDOWN = 30 * 1000;
+
+    function openCoinSheet() {
+        load();
+        const left = Math.max(0, MONEY_COOLDOWN - (Date.now() - Number(S.moneyAskAt || 0)));
+        const steps = INVEST_STEPS.map((n) => `<button class="fm-coin-step" data-invest="${n}">+${n}</button>`).join('');
+        sheet(`
+            <div class="fm-sheet-head"><b>金币</b><span>${Math.floor(S.coins)} 币</span></div>
+            <div class="fm-coin-note">手头紧就从这两边走：自己先垫，或者问他要。</div>
+            <div class="fm-coin-block">
+                <div class="fm-coin-label">自己投资</div>
+                <div class="fm-coin-steps">${steps}</div>
+            </div>
+            <button class="fm-sheet-main" id="fm-coin-ask"${left > 0 ? ' disabled' : ''}>${left > 0 ? '刚问过他 · ' + Math.ceil(left / 1000) + ' 秒后再问' : '让他给点钱'}</button>
+            <button class="fm-sheet-close" data-close="1">关闭</button>
+        `);
+        const box = screen.querySelector('#fm-sheet');
+        box.querySelectorAll('[data-invest]').forEach((b) => {
+            b.addEventListener('click', () => {
+                const n = Number(b.dataset.invest);
+                S.coins = Number(S.coins || 0) + n;
+                addLog(`你自己往农场账户里投了 ${n} 币`);
+                save();
+                notify(`投入 ${n} 币`);
+                openCoinSheet();
+                render();
+            });
+        });
+        const ask = box.querySelector('#fm-coin-ask');
+        if (ask) ask.addEventListener('click', askMoney);
+        /* 冷却走完自动把按钮亮回来 */
+        if (left > 0) {
+            setTimeout(() => {
+                const b = screen && screen.querySelector('#fm-coin-ask');
+                if (b && b.disabled) openCoinSheet();
+            }, left + 120);
+        }
+    }
+
+    function askMoney() {
+        load();
+        const now = Date.now();
+        if (now - Number(S.moneyAskAt || 0) < MONEY_COOLDOWN) { notify('刚问过他，缓一会儿再问'); return; }
+        S.moneyAskAt = now;
+        const broke = S.coins < 200;
+        if (Math.random() > (broke ? 0.78 : 0.5)) {
+            addLog(`「${partnerName()}」说自己也快见底了，没给`);
+            save();
+            notify('他说手头也紧');
+            openCoinSheet();
+            render();
+            return;
+        }
+        const amount = 80 + Math.round(Math.random() * 220) + (broke ? 120 : 0);
+        S.coins = Number(S.coins || 0) + amount;
+        addLog(`「${partnerName()}」往农场账户里转了 ${amount} 币`);
+        save();
+        notify(`他给了 ${amount} 币`);
+        sysText(`「${partnerName()}」往农场账户里转了 ${amount} 币`);
+        openCoinSheet();
+        render();
     }
 
     /* ---------- 3D 小图 ---------- */
@@ -849,7 +1037,7 @@ ${shapes[kind] || ''}
             <div class="fm-head">
                 <button class="fm-back" id="fm-back"><i class="fas fa-chevron-left"></i></button>
                 <div class="fm-title">农场</div>
-                <div class="fm-coins"><i class="fas fa-coins"></i><span id="fm-coins">0</span></div>
+                <button class="fm-coins" id="fm-coins-btn" title="金币"><i class="fas fa-coins"></i><span id="fm-coins">0</span><i class="fas fa-plus fm-coins-plus"></i></button>
             </div>
             <div class="fm-tabs" id="fm-tabs">
                 <button class="fm-tab is-on" data-tab="land"><i class="fas fa-seedling"></i>菜地</button>
@@ -881,6 +1069,7 @@ ${shapes[kind] || ''}
         document.body.appendChild(screen);
 
         screen.querySelector('#fm-back').addEventListener('click', close);
+        screen.querySelector('#fm-coins-btn').addEventListener('click', openCoinSheet);
         screen.querySelector('#fm-shop').addEventListener('click', openShop);
         screen.querySelector('#fm-bag').addEventListener('click', openBag);
         screen.querySelector('#fm-expand').addEventListener('click', expandCurrent);
@@ -1061,16 +1250,25 @@ ${shapes[kind] || ''}
                     ? '放鱼苗进去，到点捞上来就能卖钱。'
                     : '牲口要吃够饲料才长成，饲料在左边买。';
             const last = log[0] && (Date.now() - log[0].t < 6 * 60 * 1000) ? log[0] : null;
-            tips.innerHTML = `<div class="fm-tip">${hint}</div>` +
-                (last ? `<div class="fm-tip fm-tip-log">${last.text}</div>` : '');
+            setHTML(tips, `<div class="fm-tip">${hint}</div>` +
+                (last ? `<div class="fm-tip fm-tip-log">${last.text}</div>` : ''));
         }
+    }
+
+    /* 内容没变就不重写 innerHTML，避免整块界面闪动 */
+    function setHTML(el, html) {
+        if (!el) return;
+        if (el.__fmHtml === html) return;
+        el.__fmHtml = html;
+        el.innerHTML = html;
     }
 
     function renderSub() {
         const sub = screen.querySelector('#fm-sub');
         if (!sub) return;
+        let html = '';
         if (tab === 'land') {
-            sub.innerHTML = S.blocks.map((b, i) => {
+            html = S.blocks.map((b, i) => {
                 const used = b.cells.filter(c => c.crop).length;
                 const on = i === blockIdx ? ' is-on' : '';
                 const lock = b.unlocked ? '' : '<i class="fas fa-lock fm-sub-lock"></i>';
@@ -1078,7 +1276,7 @@ ${shapes[kind] || ''}
                 return `<button class="fm-sub-chip${on}${b.unlocked ? '' : ' is-lock'}" data-sub="${i}">${label}${lock}</button>`;
             }).join('');
         } else if (tab === 'pond') {
-            sub.innerHTML = S.ponds.map((p, i) => {
+            html = S.ponds.map((p, i) => {
                 const used = p.fish.filter(f => f.kind).length;
                 const on = i === pondIdx ? ' is-on' : '';
                 const lock = p.unlocked ? '' : '<i class="fas fa-lock fm-sub-lock"></i>';
@@ -1086,13 +1284,14 @@ ${shapes[kind] || ''}
                 return `<button class="fm-sub-chip${on}${p.unlocked ? '' : ' is-lock'}" data-sub="${i}">${label}${lock}</button>`;
             }).join('');
         } else {
-            sub.innerHTML = S.barns.map((b, i) => {
+            html = S.barns.map((b, i) => {
                 const meta = i === 0 ? '鸡鸭鹅' : '牛羊猪';
                 const used = b.slots.filter(a => a.kind).length;
                 const on = i === barnIdx ? ' is-on' : '';
                 return `<button class="fm-sub-chip${on}" data-sub="${i}">${i === 0 ? '禽舍' : '畜舍'} · ${meta} ${used}/${SLOTS_PER_BARN}</button>`;
             }).join('');
         }
+        setHTML(sub, html);
     }
 
     function renderFoot(t) {
@@ -1139,17 +1338,18 @@ ${shapes[kind] || ''}
         if (!box) return;
         if (!S.ask) {
             box.style.display = 'none';
-            box.innerHTML = '';
+            if (box.innerHTML) box.innerHTML = '';
+            box.__fmHtml = '';
             return;
         }
         box.style.display = 'flex';
-        box.innerHTML = `
+        setHTML(box, `
             <div class="fm-ask-face"><i class="fas fa-hand-holding-droplet"></i></div>
             <div class="fm-ask-body"><b>${partnerName()}</b><span>${askText()}</span></div>
             <div class="fm-ask-btns">
                 <button id="fm-ask-no">不用</button>
                 <button id="fm-ask-yes">让他来</button>
-            </div>`;
+            </div>`);
     }
 
     function renderHisCorner(t) {
@@ -1168,10 +1368,9 @@ ${shapes[kind] || ''}
                 <i class="fm-his-bar"><b style="width:${ready ? 100 : pg}%"></b></i>
             </span>`;
         }).join('');
-        box.innerHTML = `<div class="fm-his-head">他的角落 ${used}/4</div>
-            <div class="fm-his-row">${cells}</div>`;
+        setHTML(box, `<div class="fm-his-head">他的角落 ${used}/4</div>
+            <div class="fm-his-row">${cells}</div>`);
     }
-
     function openHisCorner() {
         load();
         const t = Date.now();
@@ -1194,10 +1393,17 @@ ${shapes[kind] || ''}
     }
 
     /* ---------- 渲染：舞台 ---------- */
+    let stageHtml = '';
     function renderStage(t) {
         const panEl = screen.querySelector('#fm-pan');
         const stage = screen.querySelector('#fm-plots');
         if (!panEl || !stage) return;
+        /* 只写回有变化的 HTML：没变就不重建 DOM，避免整块场景闪一下 */
+        const paint = (html) => {
+            if (html === stageHtml) return;
+            panEl.innerHTML = html;
+            stageHtml = html;
+        };
 
         const stageW = stage.clientWidth || 340;
         const stageH = stage.clientHeight || 320;
@@ -1205,7 +1411,7 @@ ${shapes[kind] || ''}
         if (tab === 'land') {
             const b = S.blocks[blockIdx];
             if (!b.unlocked) {
-                panEl.innerHTML = lockedScene('菜地', BLOCK_PRICE[blockIdx]);
+                paint(lockedScene('菜地', BLOCK_PRICE[blockIdx]));
                 baseScale = 1;
                 applyView();
                 return;
@@ -1239,10 +1445,10 @@ ${shapes[kind] || ''}
                     <span class="fm-plot-flags">${flags.join('')}</span>
                 </button>`;
             }).join('');
-            panEl.innerHTML = `<div class="fm-scene fm-land" style="--fs:${(baseScale * zoom).toFixed(3)}">
+            paint(`<div class="fm-scene fm-land" style="--fs:${baseScale.toFixed(3)}">
                 <span class="fm-ground"></span>
                 <div class="fm-board fm-b5" style="--cols:5;--fsc:${(1 / baseScale).toFixed(3)}">${cells}</div>
-            </div>`;
+            </div>`);
             applyView();
             return;
         }
@@ -1250,7 +1456,7 @@ ${shapes[kind] || ''}
         if (tab === 'pond') {
             const p = S.ponds[pondIdx];
             if (!p.unlocked) {
-                panEl.innerHTML = lockedScene('鱼塘', POND_PRICE[pondIdx]);
+                paint(lockedScene('鱼塘', POND_PRICE[pondIdx]));
                 baseScale = 1;
                 applyView();
                 return;
@@ -1270,7 +1476,7 @@ ${shapes[kind] || ''}
                     <span class="fm-fish-tag">${ready ? '可捞' : fmtLeft(f.readyAt - t)}</span>
                 </button>`;
             }).join('');
-            panEl.innerHTML = `<div class="fm-scene fm-pond-scene" style="--fs:${(baseScale * zoom).toFixed(3)}">
+            paint(`<div class="fm-scene fm-pond-scene" style="--fs:${baseScale.toFixed(3)}">
                 <div class="fm-pond">
                     <span class="fm-pond-bank"></span>
                     <span class="fm-pond-edge"></span>
@@ -1283,7 +1489,7 @@ ${shapes[kind] || ''}
                     <span class="fm-water"><i class="fm-water-glow"></i><i class="fm-water-rip rp1"></i><i class="fm-water-rip rp2"></i></span>
                     <span class="fm-pond-sign">${pondIdx + 1} 号塘</span>
                 </div>
-            </div>`;
+            </div>`);
             applyView();
             return;
         }
@@ -1309,7 +1515,7 @@ ${shapes[kind] || ''}
                 <span class="fm-animal-tag${a.fed < meta.need && !ready ? ' is-hungry' : ''}">${tag}</span>
             </button>`;
         }).join('');
-        panEl.innerHTML = `<div class="fm-scene fm-ranch" style="--fs:${(baseScale * zoom).toFixed(3)}">
+        paint(`<div class="fm-scene fm-ranch" style="--fs:${baseScale.toFixed(3)}">
             <div class="fm-barn-back">${barnSVG()}</div>
             <div class="fm-yard">
                 <span class="fm-yard-fence"></span>
@@ -1318,7 +1524,7 @@ ${shapes[kind] || ''}
                 <span class="fm-trough"></span>
                 ${animals}
             </div>
-        </div>`;
+        </div>`);
         applyView();
     }
 
@@ -1645,15 +1851,24 @@ ${shapes[kind] || ''}
         }
         const meta = FISH[f.kind];
         const ready = fishReady(f, t);
+        const bait = Number(f.bait || 0);
+        const waterN = Number(f.water || 0);
+        const canBait = !ready && bait < CFG.fishBaitMax;
+        const canWater = !ready && waterN < CFG.fishWaterMax;
         sheet(`
             <div class="fm-sheet-head"><b>${meta.name}</b><span>${ready ? '能捞了' : '还有 ' + fmtLeft(f.readyAt - t)}</span></div>
             <div class="fm-fish-hero">${fishSVG(f.kind)}</div>
             <div class="fm-detail">
                 <div class="fm-detail-row"><span>放苗</span><b>${meta.min} 分钟</b></div>
                 <div class="fm-detail-row"><span>市场价</span><b>${meta.sell} 币</b></div>
+                <div class="fm-detail-row"><span>撒饵</span><b>${bait} / ${CFG.fishBaitMax}</b></div>
+                <div class="fm-detail-row"><span>换水</span><b>${waterN} / ${CFG.fishWaterMax}</b></div>
             </div>
             <div class="fm-actions">
-                ${ready ? '<button class="fm-sheet-main" data-act="catch">捞上来</button>' : '<button class="fm-act off" disabled>再等等</button>'}
+                ${ready
+                ? '<button class="fm-sheet-main" data-act="catch">捞上来</button>'
+                : `<button class="fm-act${canBait ? '' : ' off'}" data-act="bait">${canBait ? '撒饵' : '喂过了'}</button>
+                       <button class="fm-act${canWater ? '' : ' off'}" data-act="water">${canWater ? '换水' : '水还清'}</button>`}
             </div>
             <button class="fm-sheet-warn" data-act="free">倒回河里</button>
             <button class="fm-sheet-close" data-close="1">关闭</button>
@@ -1661,12 +1876,20 @@ ${shapes[kind] || ''}
         const box = screen.querySelector('#fm-sheet');
         box.querySelectorAll('[data-act]').forEach(btn => {
             btn.addEventListener('click', () => {
-                if (btn.dataset.act === 'catch') {
+                const act = btn.dataset.act;
+                if (act === 'catch') {
                     const r = catchFish(f);
                     if (r) {
                         notify('捞上来 1 条' + r.name);
                         sysText(`你从 ${pondIdx + 1} 号塘捞了 1 条${r.name}`);
                     }
+                } else if (act === 'bait' || act === 'water') {
+                    if (!careFish(f, act)) { notify(act === 'bait' ? '这条喂够了' : '水换过了'); return; }
+                    notify(act === 'bait' ? '撒了一把饵' : '换了半塘水');
+                    closeSheet();
+                    render();
+                    openFish(i);
+                    return;
                 } else {
                     Object.assign(f, emptyFish());
                     save();
@@ -1719,20 +1942,31 @@ ${shapes[kind] || ''}
         const meta = ANIMALS[a.kind];
         const ready = animalReady(a, t);
         const need = Math.max(0, meta.need - a.fed);
+        const waterN = Number(a.water || 0);
+        const brush = Number(a.brush || 0);
+        const canWater = !ready && waterN < CFG.petWaterMax;
+        const canBrush = !ready && brush < CFG.petBrushMax;
+        const canFeed = !ready && need > 0 && S.feed > 0;
+        const left = fmtLeft(Math.max(0, a.readyAt - t));
+        const state = ready ? '能收了' : (need ? '还缺 ' + need + ' 份饲料' : '已喂饱 · 还有 ' + left);
+        const back = animalSellPrice(meta);
         sheet(`
-            <div class="fm-sheet-head"><b>${meta.name}</b><span>${ready ? '能收了' : (need ? '还缺 ' + need + ' 份饲料' : '还有 ' + fmtLeft(a.readyAt - t))}</span></div>
+            <div class="fm-sheet-head"><b>${meta.name}</b><span>${state}</span></div>
             <div class="fm-animal-hero">${animalSVG(a.kind)}</div>
             <div class="fm-detail">
                 <div class="fm-detail-row"><span>饲料</span><b>${a.fed} / ${meta.need}</b></div>
+                <div class="fm-detail-row"><span>添水</span><b>${waterN} / ${CFG.petWaterMax}</b></div>
+                <div class="fm-detail-row"><span>刷毛</span><b>${brush} / ${CFG.petBrushMax}</b></div>
                 <div class="fm-detail-row"><span>产出</span><b>${meta.product} · 卖 ${meta.psell} 币</b></div>
                 <div class="fm-detail-row"><span>已经收过</span><b>${a.rounds || 0} 轮</b></div>
             </div>
+            <button class="fm-sheet-main" data-act="collect"${ready ? '' : ' disabled'}>${ready ? '收获 ' + meta.product : '收获 · ' + (need ? '还缺 ' + need + ' 份饲料' : '还有 ' + left)}</button>
             <div class="fm-actions">
-                ${ready
-                ? '<button class="fm-sheet-main" data-act="collect">收 ' + meta.product + '</button>'
-                : `<button class="fm-act${S.feed > 0 ? '' : ' off'}" data-act="feed">${need > 0 ? '喂饲料（还缺 ' + need + '）' : '已喂饱'}</button>`}
+                <button class="fm-act${canFeed ? '' : ' off'}" data-act="feed">${need > 0 ? '喂饲料（还缺 ' + need + '）' : '已喂饱'}</button>
+                <button class="fm-act${canWater ? '' : ' off'}" data-act="water">${canWater ? '添水' : '水还满'}</button>
+                <button class="fm-act${canBrush ? '' : ' off'}" data-act="brush">${canBrush ? '刷毛' : '毛顺了'}</button>
             </div>
-            <button class="fm-sheet-warn" data-act="sell">牵走</button>
+            <button class="fm-sheet-warn" data-act="sell">卖出 · 退回 ${back} 币</button>
             <button class="fm-sheet-close" data-close="1">关闭</button>
         `);
         const box = screen.querySelector('#fm-sheet');
@@ -1742,28 +1976,38 @@ ${shapes[kind] || ''}
                 if (act === 'feed') {
                     if (S.feed <= 0) { notify('没有饲料了'); return; }
                     if (!feedAnimal({ a })) { notify('它已经吃够了'); return; }
-                    closeSheet(); render();
+                    closeSheet(); render(); openAnimal(i);
+                    return;
+                }
+                if (act === 'water' || act === 'brush') {
+                    if (!careAnimal(a, act)) { notify(act === 'water' ? '水槽还是满的' : '已经刷过了'); return; }
+                    notify(act === 'water' ? '给水槽添了水' : '给它刷了刷毛');
+                    closeSheet(); render(); openAnimal(i);
                     return;
                 }
                 if (act === 'collect') {
                     const r = collectAnimal({ a });
-                    if (r) {
-                        notify(`收了 ${r.qty} 份${r.meta.product}`);
-                        sysText(`你收了 ${r.qty} 份${r.meta.product}`);
-                    }
-                    closeSheet(); render();
+                    if (!r) { notify('还没到收的时候'); return; }
+                    notify(`收了 ${r.qty} 份${r.meta.product}`);
+                    sysText(`你收了 ${r.qty} 份${r.meta.product}`);
+                    closeSheet(); render(); openAnimal(i);
                     return;
                 }
-                Object.assign(a, emptySlot());
-                save();
-                closeSheet();
-                render();
+                if (act === 'sell') {
+                    const r = sellAnimal({ a });
+                    if (!r) return;
+                    notify(`把${r.meta.name}卖出去了，退回 ${r.back} 币`);
+                    sysText(`你把${r.meta.name}卖了，退回 ${r.back} 币`);
+                    closeSheet(); render();
+                }
             });
         });
     }
 
     /* ---------- 开关 ---------- */
     function open() {
+        /* 每次进来都重新读盘：启动期 SESSION_ID 还没就绪，早读会读到空档 */
+        S = null;
         load();
         buildShell();
         const done = settleOffline();
@@ -1780,12 +2024,13 @@ ${shapes[kind] || ''}
     }
 
     function boot() {
-        load();
+        /* 不在启动时读盘：那时 SESSION_ID 还没就绪，读到空档随后会把真存档覆盖掉 */
+        /* 只留一个心跳：他那边真动了才重绘，没动就不碰 DOM，不然整块场景老是闪 */
         setInterval(() => {
-            load();
-            if (screen && !screen.classList.contains('fm-hidden')) render(true);
+            if (document.visibilityState === 'hidden') return;
+            if (!screen || screen.classList.contains('fm-hidden')) return;
+            taTick();
         }, CFG.taOnlineTickMs);
-        setInterval(taTick, CFG.taOnlineTickMs);
     }
 
     if (document.readyState === 'loading') {

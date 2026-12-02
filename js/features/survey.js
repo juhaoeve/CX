@@ -42,9 +42,12 @@
     }
 
     function loadLib() {
+        var raw = null;
+        try { raw = localStorage.getItem(key()); } catch (e) { }
+        if (raw === null) return JSON.parse(JSON.stringify(DEFAULT_LIB));
         var list = null;
-        try { list = JSON.parse(localStorage.getItem(key()) || 'null'); } catch (e) { }
-        if (!Array.isArray(list) || !list.length) return JSON.parse(JSON.stringify(DEFAULT_LIB));
+        try { list = JSON.parse(raw); } catch (e) { }
+        if (!Array.isArray(list)) return JSON.parse(JSON.stringify(DEFAULT_LIB));
         return list;
     }
 
@@ -94,6 +97,7 @@
             '<div class="sv-item-acts">' +
             '<button class="sv-mini" data-sv-send="' + esc(it.id) + '">发给他</button>' +
             '<button class="sv-mini ghost" data-sv-edit="' + esc(it.id) + '">编辑</button>' +
+            '<button class="sv-mini ghost sv-x" data-sv-del="' + esc(it.id) + '" title="删除"><i class="fas fa-times"></i></button>' +
             '</div></div>';
     }
 
@@ -107,7 +111,9 @@
             '<div class="sv-head"><span class="sv-title">问卷库</span>' +
             '<button class="tools-sheet-close" data-sv="close"><i class="fas fa-times"></i></button></div>' +
             '<div class="sv-sub">点「发给他」把问卷发过去，他会自己填完</div>' +
-            '<div class="sv-list">' + lib.map(itemHTML).join('') + '</div>' +
+            '<div class="sv-list">' +
+            (lib.length ? lib.map(itemHTML).join('') : '<div class="sv-empty">库里还是空的，新建一份</div>') +
+            '</div>' +
             '<button class="sv-add" data-sv="new"><i class="fas fa-plus"></i> 新建问卷</button>' +
             '</div>';
         document.body.appendChild(mask);
@@ -120,10 +126,48 @@
                 if (act === 'close') { close(); return; }
                 if (act === 'new') { openEditor(null); return; }
             }
+            var del = e.target.closest('[data-sv-del]');
+            if (del) { askDel(del.dataset.svDel); return; }
             var send = e.target.closest('[data-sv-send]');
             if (send) { sendToTa(send.dataset.svSend); return; }
             var edit = e.target.closest('[data-sv-edit]');
             if (edit) { openEditor(edit.dataset.svEdit); return; }
+        });
+    }
+
+    /* ================= 删一份问卷 ================= */
+    var delMask = null;
+
+    function closeDelPanel() {
+        if (delMask && delMask.parentNode) delMask.remove();
+        delMask = null;
+    }
+
+    function askDel(id) {
+        var it = loadLib().filter(function (x) { return x.id === id; })[0];
+        if (!it) return;
+        closeDelPanel();
+        delMask = document.createElement('div');
+        delMask.className = 'sv-mask';
+        delMask.innerHTML =
+            '<div class="sv-card sv-card-sm">' +
+            '<div class="sv-head"><span class="sv-title">删掉这份问卷？</span></div>' +
+            '<div class="sv-sub">「' + esc(it.title) + '」· ' + (it.qs || []).length + ' 题，删了就找不回来了</div>' +
+            '<div class="sv-row">' +
+            '<button class="pe-btn ghost" data-svd="cancel">算了</button>' +
+            '<button class="pe-btn danger" data-svd="del">删掉</button>' +
+            '</div></div>';
+        document.body.appendChild(delMask);
+        delMask.addEventListener('click', function (e) {
+            if (e.target === delMask) { closeDelPanel(); return; }
+            var b = e.target.closest('[data-svd]');
+            if (!b) return;
+            if (b.dataset.svd === 'cancel') { closeDelPanel(); return; }
+            var all = loadLib().filter(function (x) { return x.id !== id; });
+            saveLib(all);
+            closeDelPanel();
+            open();
+            notify('问卷删掉了');
         });
     }
 
@@ -167,23 +211,38 @@
             var title = String(editMask.querySelector('#sv-title-in').value || '').trim() || '未命名问卷';
             var lines = String(editMask.querySelector('#sv-body-in').value || '').split('\n');
             var qs = [];
+            var skipped = 0;
             lines.forEach(function (line) {
-                var parts = String(line).split(/[｜|]/).map(function (s) { return s.trim(); }).filter(Boolean);
-                if (parts.length < 2) return;
+                var raw = String(line).trim();
+                if (!raw) return;
+                var parts = raw.split(/[｜|]/).map(function (s) { return s.trim(); }).filter(Boolean);
+                if (parts.length < 2) {
+                    var alt = raw.split(/[，,：:]/).map(function (s) { return s.trim(); }).filter(Boolean);
+                    if (alt.length >= 2) parts = alt;
+                }
+                if (parts.length < 2) { skipped++; return; }
                 var q = parts.shift();
                 qs.push({ q: q, opts: parts.slice(0, 5) });
             });
-            if (!qs.length) { notify('至少写一题，选项用竖线分隔'); return; }
+            if (!qs.length) { notify('至少写一题：题目｜选项1｜选项2'); return; }
             var all = loadLib();
+            /* 编辑要落在同一个数组里的那一项，否则改完存不进去 */
+            var idx = -1;
             if (it) {
-                it.title = title; it.qs = qs;
+                for (var i = 0; i < all.length; i++) {
+                    if (all[i].id === it.id) { idx = i; break; }
+                }
+            }
+            if (idx >= 0) {
+                all[idx].title = title;
+                all[idx].qs = qs;
             } else {
-                all.push({ id: 's' + Date.now(), title: title, qs: qs });
+                all.push({ id: it ? it.id : 's' + Date.now(), title: title, qs: qs });
             }
             saveLib(all);
             closeEditor();
             open();
-            notify('问卷已保存');
+            notify(skipped ? '已保存，' + skipped + ' 行没写选项，跳过了' : '问卷已保存');
         });
     }
 

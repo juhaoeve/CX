@@ -45,20 +45,22 @@
 .pf-card::-webkit-scrollbar { display: none; }
 .pf-mask.is-on .pf-card { transform: none; }
 
-/* 换过纸：图 + 一层薄纱，字才看得清 */
+/* 换过纸：图直接铺在纸上，不再压任何遮盖层 */
 .pf-card.has-bg {
+    background-color: transparent;
     background-size: cover;
     background-repeat: no-repeat;
     background-position: center;
+    background-blend-mode: normal;
 }
-.pf-card.has-bg::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: rgba(253, 250, 244, .76);
-    pointer-events: none;
-}
+/* 没有遮盖层，就靠字的浅色描边把字托出来（纸暗也不糊） */
+.pf-card.has-bg .pf-head b,
+.pf-card.has-bg .pf-name,
+.pf-card.has-bg .pf-k,
+.pf-card.has-bg .pf-v,
+.pf-card.has-bg .pf-v em,
+.pf-card.has-bg .pf-add,
+.pf-card.has-bg .pf-foot { text-shadow: 0 0 5px rgba(255, 255, 255, .95), 0 1px 2px rgba(255, 255, 255, .8); }
 .pf-card > * { position: relative; z-index: 1; }
 
 .pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -149,22 +151,29 @@
 }
 .pf-v em { font-style: normal; color: #b8ac96; }
 .pf-pen { font-size: 8.5px; color: rgba(var(--accent-color-rgb), .6); flex: 0 0 auto; align-self: center; }
-.pf-del {
+
+/* 减号模式：点哪条删哪条 */
+.pf-row.is-pick {
+    border-bottom-color: rgba(184, 96, 84, .45);
+    background: rgba(184, 96, 84, .06);
+    border-radius: 5px;
+    padding-left: 5px;
+    padding-right: 4px;
+}
+.pf-pick {
     flex: 0 0 auto;
     align-self: center;
-    width: 18px;
-    height: 18px;
-    border: none;
+    width: 17px;
+    height: 17px;
     border-radius: 50%;
-    background: rgba(var(--accent-color-rgb, 197, 164, 126), .16);
-    color: #7a6a55;
+    background: rgba(184, 96, 84, .16);
+    color: #a9615a;
     font-size: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
 }
-.pf-del:active { transform: scale(.92); }
+.pf-row.is-pick .pf-v { color: #8e5c55; }
 .pf-row.is-editing { display: block; padding: 6px 0 7px; cursor: default; }
 .pf-row.is-editing .pf-k { display: block; margin-bottom: 5px; }
 .pf-edit { display: flex; align-items: center; gap: 6px; }
@@ -198,11 +207,32 @@
 }
 
 /* 加一条 */
+.pf-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.pf-minus {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid rgba(var(--accent-color-rgb, 197, 164, 126), .42);
+    background: rgba(255, 255, 255, .62);
+    color: #7d6f5c;
+    font-size: 8.5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+.pf-minus.is-on {
+    background: rgba(184, 96, 84, .16);
+    border-color: rgba(184, 96, 84, .5);
+    color: #a35c54;
+}
 .pf-add {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin-top: 10px;
+    margin-top: 0;
     padding: 4px 0;
     border: none;
     background: none;
@@ -213,6 +243,7 @@
 }
 .pf-add i { font-size: 9px; color: rgba(var(--accent-color-rgb), .9); }
 .pf-new { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.pf-foot .pf-new { flex: 1 1 auto; margin-top: 0; }
 .pf-new-btns { display: flex; gap: 6px; justify-content: flex-end; }
 .pf-new-btns .pf-cancel { flex: 0 0 auto; padding: 0 12px; }
 .pf-new-btns .pf-ok { height: 28px; }

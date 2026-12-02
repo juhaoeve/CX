@@ -312,7 +312,7 @@
             </div>
             <div class="mb-mask mb-hidden" id="mb-del">
                 <div class="mb-dialog">
-                    <div class="mb-dialog-title">删掉这个邮箱？</div>
+                    <div class="mb-dialog-title" id="mb-del-title">删掉这个邮箱？</div>
                     <div class="mb-del-sub" id="mb-del-sub">里面的邮件会一起删掉</div>
                     <div class="mb-dialog-btns">
                         <button class="mb-dialog-cancel" id="mb-del-cancel">算了</button>
@@ -378,7 +378,7 @@
             boxesEl.addEventListener(ev, clearLp);
         });
         screen.querySelector('#mb-del-cancel').addEventListener('click', closeDel);
-        screen.querySelector('#mb-del-ok').addEventListener('click', doDelBox);
+        screen.querySelector('#mb-del-ok').addEventListener('click', doDel);
         screen.querySelector('#mb-del').addEventListener('click', (e) => {
             if (e.target.id === 'mb-del') closeDel();
         });
@@ -498,12 +498,15 @@
                     <textarea class="mb-textarea" id="mb-reply-text" rows="3" placeholder="回一封"></textarea>
                     <button class="mb-send" id="mb-reply-send"><i class="fas fa-paper-plane"></i> 发送</button>
                 </div>
+                <button class="mb-del-one" id="mb-del-one"><i class="fas fa-trash-can"></i> 删除这封</button>
             </div>`;
         const btn = viewEl.querySelector('#mb-reply-send');
         if (btn) btn.addEventListener('click', () => {
             const ta = viewEl.querySelector('#mb-reply-text');
             sendReply(m, String(ta.value || '').trim());
         });
+        const delOne = viewEl.querySelector('#mb-del-one');
+        if (delOne) delOne.addEventListener('click', () => askDelMail(m.id));
     }
 
     function sendReply(m, text) {
@@ -616,9 +619,21 @@
     let lpBoxId = '';
     let lpFired = false;
     let delBoxId = '';
+    let delMailId = '';
 
     function clearLp() {
         if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    }
+
+    function openDelDialog(title, sub, boxId, mailId) {
+        load();
+        delBoxId = boxId || '';
+        delMailId = mailId || '';
+        const t = screen.querySelector('#mb-del-title');
+        const sub2 = screen.querySelector('#mb-del-sub');
+        if (t) t.textContent = title;
+        if (sub2) sub2.textContent = sub;
+        screen.querySelector('#mb-del').classList.remove('mb-hidden');
     }
 
     function askDelBox(id) {
@@ -626,19 +641,37 @@
         const b = boxOf(id);
         if (!b) return;
         if (b.owner === 'me') { toast('自己的邮箱删不掉'); return; }
-        delBoxId = id;
-        const sub = screen.querySelector('#mb-del-sub');
-        if (sub) sub.textContent = `「${b.name.replace(/的邮箱$/, '')}」会连同里面的 ${mailsOf(id).length} 封邮件一起删掉`;
-        screen.querySelector('#mb-del').classList.remove('mb-hidden');
+        openDelDialog('删掉这个邮箱？', `「${b.name.replace(/的邮箱$/, '')}」会连同里面的 ${mailsOf(id).length} 封邮件一起删掉`, id, '');
+    }
+
+    /* 删单封邮件 */
+    function askDelMail(id) {
+        load();
+        const m = S.mails.find(x => x.id === id);
+        if (!m) return;
+        const sub = String(m.subject || '这封邮件').slice(0, 18);
+        openDelDialog('删掉这封邮件？', `「${sub}」删掉就找不回来了`, '', id);
     }
 
     function closeDel() {
         if (!screen) return;
         screen.querySelector('#mb-del').classList.add('mb-hidden');
         delBoxId = '';
+        delMailId = '';
     }
 
-    function doDelBox() {
+    function doDel() {
+        if (delMailId) {
+            load();
+            const m = S.mails.find(x => x.id === delMailId);
+            if (!m) { closeDel(); return; }
+            S.mails = S.mails.filter(x => x.id !== delMailId);
+            save();
+            closeDel();
+            if (openMailId === m.id) backToList(); else render();
+            toast('删掉了');
+            return;
+        }
         if (!delBoxId) return;
         load();
         const b = boxOf(delBoxId);

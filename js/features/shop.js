@@ -340,14 +340,17 @@
 
         const orders = screen.querySelector('#sh-orders');
         if (orders) {
-            const list = (S.orders || []).slice(0, 3);
+            const list = (S.orders || []);
             orders.innerHTML = list.length ? `
                 <div class="sh-orders-head">最近买的<em>长按可以删</em></div>
-                ${list.map((o, i) => `<div class="sh-order-row" data-idx="${i}">
-                    <b>${o.name}</b>
-                    <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : o.pay === 'gift' ? '送他的' : o.pay === 'fromTa' ? '他送的' : '亲密付'}</span>
-                    <em>${money(o.price)}</em>
-                </div>`).join('')}` : '';
+                <div class="sh-orders-list">
+                    ${list.map((o, i) => `<div class="sh-order-row" data-idx="${i}">
+                        <b>${o.name}</b>
+                        <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : o.pay === 'gift' ? '送他的' : o.pay === 'fromTa' ? '他送的' : '亲密付'}</span>
+                        <em>${money(o.price)}</em>
+                    </div>`).join('')}
+                </div>` : '';
+            bindOrderHold(orders);
         }
     }
 

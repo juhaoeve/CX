@@ -19,6 +19,7 @@
     let data = null;
     let mask = null;
     let editField = null;   // null | 'name' | 'add' | 数字（条目下标）
+    let delMode = false;    // 减号模式：点哪条删哪条
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -190,10 +191,10 @@
             </div>`;
         }
         const show = f.v ? esc(f.v) : '<em>还没填</em>';
-        return `<div class="pf-row" data-idx="${i}">
+        return `<div class="pf-row${delMode ? ' is-pick' : ''}" data-idx="${i}">
             <span class="pf-k">${esc(f.k || '未命名')}</span>
             <span class="pf-v">${show}</span>
-            <button class="pf-del" data-del="1" title="删掉这条"><i class="fas fa-xmark"></i></button>
+            ${delMode ? '<span class="pf-pick"><i class="fas fa-minus"></i></span>' : ''}
         </div>`;
     }
 
@@ -226,7 +227,10 @@
             <div class="pf-left">
                 ${nameBlock}
                 <div class="pf-rows">${rows}</div>
-                ${addBlock}
+                <div class="pf-foot">
+                    <button class="pf-minus${delMode ? ' is-on' : ''}" id="pf-minus" title="${delMode ? '退出删除' : '删条目'}"><i class="fas fa-minus"></i></button>
+                    ${addBlock}
+                </div>
             </div>
             <div class="pf-right">
                 <button class="pf-photo" id="pf-photo">
@@ -365,21 +369,27 @@
             }
             if (e.target.closest('[data-cancel]')) { editField = null; render(); return; }
 
-            const del = e.target.closest('[data-del]');
-            if (del) {
-                const row = del.closest('.pf-row');
-                if (row) removeField(Number(row.dataset.idx));
+            if (e.target.closest('#pf-minus')) {
+                editField = null;
+                delMode = !delMode;
+                render();
+                showNotification(delMode ? '点哪条就删哪条' : '不改了', 'info', 1600);
                 return;
             }
 
             const row = e.target.closest('.pf-row');
+            if (row && delMode && !row.classList.contains('is-editing')) {
+                removeField(Number(row.dataset.idx));
+                return;
+            }
             if (row && !row.classList.contains('is-editing')) {
+                delMode = false;
                 editField = Number(row.dataset.idx);
                 render();
                 return;
             }
-            if (e.target.closest('#pf-name-btn')) { editField = 'name'; render(); return; }
-            if (e.target.closest('#pf-add')) { editField = 'add'; render(); return; }
+            if (e.target.closest('#pf-name-btn')) { delMode = false; editField = 'name'; render(); return; }
+            if (e.target.closest('#pf-add')) { delMode = false; editField = 'add'; render(); return; }
             if (e.target.closest('#pf-photo')) {
                 const input = document.getElementById('pf-file');
                 input.value = '';
@@ -466,6 +476,7 @@
     function open() {
         load();
         editField = null;
+        delMode = false;
         build();
         mask.classList.add('is-on');
         render();
@@ -488,6 +499,7 @@
     function close() {
         if (!mask) return;
         editField = null;
+        delMode = false;
         mask.classList.remove('is-on');
     }
 

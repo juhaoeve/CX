@@ -41,6 +41,40 @@
         return 'groupChatSettings_' + sid;
     }
 
+    /* 一条消息在列表里显示成什么样（字卡 / 礼物 / 问卷 / 图片都要认） */
+    function previewOf(m) {
+        if (!m) return '';
+        const sp = m.special || {};
+        const card = sp.card || {};
+        const body = String(m.text || '').replace(/\s+/g, ' ').trim();
+        if (body) return body.slice(0, 60);
+        if (m.image) return '[图片]';
+        if (sp.kind === 'card') {
+            const name = card.title || card.itemName || card.text || '';
+            return name ? ('[字卡] ' + String(name).slice(0, 40)) : '[字卡]';
+        }
+        if (sp.kind === 'gift') {
+            const g = (sp.gift && sp.gift.name) || card.itemName || '';
+            return g ? ('[礼物] ' + g) : '[礼物]';
+        }
+        if (sp.kind === 'redpacket') return '[红包]';
+        if (sp.kind === 'transfer') return sp.memo ? ('[转账] ' + sp.memo) : '[转账]';
+        if (sp.kind === 'order') return '[订单]';
+        if (sp.survey) return sp.survey.title ? ('[问卷] ' + sp.survey.title) : '[问卷]';
+        if (m.type === 'system') return '系统消息';
+        return '';
+    }
+
+    /* 最后几条里往前找，第一条能显示的就用它 */
+    function lastPreview(msgs) {
+        if (!Array.isArray(msgs)) return '';
+        for (let i = msgs.length - 1, n = 0; i >= 0 && n < 12; i--, n++) {
+            const p = previewOf(msgs[i]);
+            if (p) return p;
+        }
+        return '';
+    }
+
     /* ---------------- 读取所有会话 ---------------- */
     async function collect() {
         let list = [];
@@ -77,14 +111,19 @@
                     }
                 }
 
-                const msgs = await localforage.getItem(p + 'chatMessages');
+                let msgs = await localforage.getItem(p + 'chatMessages');
+                /* 当前会话还没落盘时，直接用内存里的，别显示成「还没有聊过」 */
+                if (s.id === SESSION_ID) {
+                    try {
+                        if (typeof messages !== 'undefined' && Array.isArray(messages) &&
+                            (!Array.isArray(msgs) || messages.length > msgs.length)) {
+                            msgs = messages;
+                        }
+                    } catch (e) { }
+                }
                 if (Array.isArray(msgs) && msgs.length) {
                     const last = msgs[msgs.length - 1];
-                    rec.last = last.image && !last.text ? '[图片]' : String(last.text || '').replace(/\s+/g, ' ').slice(0, 60);
-                    if (!rec.last && last.special && last.special.kind === 'gift' && last.special.gift) {
-                        rec.last = `[礼物] ${last.special.gift.name || ''}`;
-                    }
-                    if (!rec.last && last.type === 'system') rec.last = '系统消息';
+                    rec.last = lastPreview(msgs);
                     if (last.timestamp) rec.time = last.timestamp;
                 }
             } catch (e) {

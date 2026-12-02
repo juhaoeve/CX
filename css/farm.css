@@ -345,7 +345,9 @@
     padding: 0;
     border: none;
     background: none;
-    transform: translate(-50%, -50%) rotateZ(45deg) rotateX(-58deg);
+    /* 以「脚」为锚点：底线贴在草地那个点上，整只立在场景里 */
+    transform-origin: 50% 100%;
+    transform: translate(-50%, -100%) rotateZ(45deg) rotateX(-58deg);
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -353,6 +355,8 @@
 .fm-animal-wrap {
     display: block;
     width: 66px;
+    /* 小图 viewBox 底部留了 10% 空，往下压回来，脚才真踩在地上 */
+    margin-bottom: -6px;
     animation: fmBob 3.6s ease-in-out infinite;
     filter: drop-shadow(0 2px 2px rgba(50, 40, 25, .18));
 }
@@ -360,18 +364,19 @@
 .fm-animal-shadow {
     position: absolute;
     left: 50%;
-    bottom: 8px;
-    width: 44px;
-    height: 11px;
-    margin-left: -22px;
+    bottom: -1px;
+    width: 42px;
+    height: 10px;
+    margin-left: -21px;
     border-radius: 50%;
-    background: rgba(48, 62, 32, .24);
+    background: rgba(48, 62, 32, .26);
     filter: blur(1.2px);
 }
 .fm-animal-tag {
     position: absolute;
     left: 50%;
-    bottom: -3px;
+    top: -9px;
+    bottom: auto;
     transform: translateX(-50%);
     font-size: 8px;
     line-height: 1.5;
@@ -390,13 +395,15 @@
     border: 1.5px dashed rgba(84, 112, 60, .42);
     background: rgba(255, 255, 255, .22);
     align-items: center;
+    transform-origin: 50% 50%;
+    transform: translate(-50%, -50%) rotateZ(45deg) rotateX(-58deg);
 }
 .fm-animal-plus { font-size: 18px; line-height: 1; color: rgba(74, 100, 54, .55); }
 .fm-animal-slot.is-ready .fm-animal-wrap { animation: fmBob 1.8s ease-in-out infinite; }
 
 @keyframes fmBob {
     0%, 100% { transform: translateY(0) rotate(-1deg); }
-    50% { transform: translateY(-3px) rotate(1deg); }
+    50% { transform: translateY(-2px) rotate(1deg); }
 }
 
 /* 未开垦 */
@@ -456,9 +463,9 @@
 .fm-row-main b { font-size: 13px; font-weight: 600; color: #4f4232; }
 .fm-row-main em { font-style: normal; font-size: 10.5px; color: #96866e; }
 .fm-fish-hero,
-.fm-animal-hero { display: flex; justify-content: center; padding: 4px 0 0; }
+.fm-animal-hero { display: flex; justify-content: center; padding: 0; }
 .fm-fish-hero svg { width: 132px; }
-.fm-animal-hero svg { width: 118px; }
+.fm-animal-hero svg { width: 96px; }
 
 .fm-feed-card {
     display: flex;
@@ -614,7 +621,7 @@
     text-shadow: none;
     box-shadow: 0 2px 5px rgba(60, 44, 24, .28), inset 0 1px 0 rgba(255, 255, 255, .18);
 }
-.fm-animal-tag { bottom: -7px; font-size: 7.5px; }
+.fm-animal-tag { top: -8px; font-size: 7.5px; }
 
 /* ============================================================
    鱼在水下：水面覆层 / 只让鱼在下面游

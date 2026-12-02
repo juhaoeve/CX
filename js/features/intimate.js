@@ -15,7 +15,13 @@
         raiseChance: 0.55,      // 申请提额时他同意的概率
         raiseMin: 300,
         raiseMax: 1200,
-        raiseCooldown: 0             // 不设冷却，想提就提
+        raiseCooldown: 0,       // 不设冷却，想提就提
+        selfMin: 50,            // 自己改额度的下限
+        selfMax: 999999,
+        autoChance: 0.22,       // 每次打开钱包，他主动给你涨额度的概率
+        autoCooldown: 4 * 3600 * 1000,
+        autoMin: 100,
+        autoMax: 600
     };
 
     let st = null;
@@ -49,6 +55,7 @@
             used: 0,
             cycleAt: 0,
             lastRaise: 0,
+            lastAutoRaise: 0,
             history: []
         }, o || {});
         if (!Array.isArray(st.history)) st.history = [];
@@ -192,6 +199,48 @@
         return { ok: ok, limit: st.limit };
     }
 
+    /* ---------- 自己直接改额度 ---------- */
+    function setLimit(v) {
+        load();
+        if (!st.on) return { ok: false, why: 'off' };
+        const n = Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0);
+        if (!n || n < CFG.selfMin) { toast('额度至少 ' + money(CFG.selfMin)); return { ok: false, why: 'min' }; }
+        if (n > CFG.selfMax) { toast('写小一点'); return { ok: false, why: 'max' }; }
+        if (n < st.used) { toast('这期已经用掉 ' + money(st.used) + '，额度不能低于它'); return { ok: false, why: 'used' }; }
+        st.limit = n;
+        save();
+        render();
+        toast('额度改成 ' + money(n));
+        return { ok: true, limit: n };
+    }
+
+    /* ---------- 他偶尔自己给你涨 ---------- */
+    function maybeAutoRaise() {
+        load();
+        if (!st.on) return false;
+        if (Date.now() - Number(st.lastAutoRaise || 0) < CFG.autoCooldown) return false;
+        if (Math.random() > CFG.autoChance) return false;
+        const before = st.limit;
+        const add = Math.round((CFG.autoMin + Math.random() * (CFG.autoMax - CFG.autoMin)) / 50) * 50;
+        st.limit = Number((before + add).toFixed(2));
+        st.lastAutoRaise = Date.now();
+        save();
+        render();
+        sysMsg(`「${partnerName()}」没打招呼，把亲密付额度提到了 ${money(st.limit)}`);
+        setTimeout(() => taSays(cardLine() || '够花就行，别省。'), 900);
+        toast('他给你提了 ' + money(add));
+        try {
+            if (window.Mailbox && window.Mailbox.pushNotice) {
+                window.Mailbox.pushNotice({
+                    subject: '亲密付额度提高了',
+                    body: `每月额度从 ${money(before)} 提到 ${money(st.limit)}，没跟你商量就调了。`,
+                    fromMe: false
+                });
+            }
+        } catch (e) { }
+        return true;
+    }
+
     /* ---------- 花钱 ---------- */
     function canUse(amount) {
         load();
@@ -247,6 +296,11 @@
                         <div><span>还能刷</span><b class="im-left">${money(left)}</b></div>
                     </div>
                     <div class="im-bar"><i style="width:${pct}%"></i></div>
+                    <div class="im-set">
+                        <i class="fas fa-pen-to-square"></i>
+                        <input class="im-set-in" id="im-limit-in" type="text" inputmode="decimal" placeholder="自己改额度，输入金额">
+                        <button class="im-set-ok" id="im-limit-save">改</button>
+                    </div>
                     <div class="im-list">
                         ${st.history.length ? st.history.map(h => `
                             <div class="im-row">
@@ -254,7 +308,7 @@
                                 <span>-${money(h.amount)}</span>
                             </div>`).join('') : '<div class="im-empty">还没刷过他的钱</div>'}
                     </div>
-                    <button class="im-raise" id="im-raise"><i class="fas fa-arrow-up"></i> 申请提高额度</button>
+                    <button class="im-raise" id="im-raise"><i class="fas fa-arrow-up"></i> 让他再涨一点</button>
                     <div class="im-hint">${raiseLeftMs() > 0
                         ? '刚提过，' + Math.ceil(raiseLeftMs() / 60000) + ' 分钟后再找他'
                         : '额度不够的话，随时可以再跟他商量'}</div>
@@ -267,11 +321,27 @@
         if (off) off.addEventListener('click', closeIt);
         const raise = host.querySelector('#im-raise');
         if (raise) raise.addEventListener('click', () => raiseLimit());
+        const okSet = host.querySelector('#im-limit-save');
+        if (okSet) okSet.addEventListener('click', () => {
+            const input = host.querySelector('#im-limit-in');
+            const r = setLimit(input ? input.value : '');
+            if (r && r.ok && input) input.value = '';
+        });
+        const setIn = host.querySelector('#im-limit-in');
+        if (setIn) setIn.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const r = setLimit(setIn.value);
+            if (r && r.ok) setIn.value = '';
+        });
     }
 
     function mount(el) {
         host = el;
         render();
+        setTimeout(() => {
+            try { maybeAutoRaise(); } catch (e) { }
+        }, 1200);
         return true;
     }
 
@@ -282,6 +352,8 @@
         spend,
         canUse,
         raise: raiseLimit,
+        setLimit,
+        maybeAutoRaise,
         get raiseLeftMs() { return raiseLeftMs(); },
         get state() { return load(); },
         get on() { return !!load().on; }

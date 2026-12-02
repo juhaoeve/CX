@@ -16,6 +16,7 @@
     const APPS = [
         { key: 'chat', icon: 'fa-comment-dots', label: '聊天', action: () => openChatList() },
         { key: 'profile', icon: 'fa-id-card', label: '他的档案', action: () => openPartnerProfile() },
+        { key: 'hisphone', icon: 'fa-mobile-screen-button', label: '他的手机', action: () => openHisPhone() },
         { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', action: () => triggerLegacy('envelope-function') },
         { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', action: () => openMoments() },
         { key: 'music', icon: 'fa-music', label: '音乐', action: () => openMusicRoom() },
@@ -504,8 +505,15 @@
         }
     }
 
-    function openTool(name) {
-        if (window.HomeTools && typeof window.HomeTools[name] === 'function') {
+    function openHisPhone() {
+        if (window.HisPhone && typeof window.HisPhone.open === 'function') {
+            window.HisPhone.open();
+        } else {
+            showNotification('他的手机还没加载好', 'warning', 2200);
+        }
+    }
+
+    function openTool(name) {        if (window.HomeTools && typeof window.HomeTools[name] === 'function') {
             window.HomeTools[name]();
         } else {
             showNotification('这个小工具还没加载好', 'warning', 2200);
