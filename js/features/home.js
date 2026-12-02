@@ -33,6 +33,9 @@
         { key: 'ledger', icon: 'fa-wallet', label: '记账', action: () => openTool('openLedger') },
         { key: 'period', icon: 'fa-droplet', label: '经期', action: () => openTool('openPeriod') },
         { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', action: () => openSurvey() },
+        { key: 'typewriter', icon: 'fa-keyboard', label: '打字机', action: () => openTypewriter() },
+        { key: 'fish', icon: 'fa-mug-hot', label: '摸鱼', action: () => openHisApp('fish') },
+        { key: 'prob', icon: 'fa-sliders', label: '概率', action: () => openHisApp('prob') },
         { key: 'timegap', icon: 'fa-clock', label: '时差', action: () => openTimeGap() }
     ];
 
@@ -489,6 +492,14 @@
         }
     }
 
+    function openTypewriter() {
+        if (window.Typewriter && typeof window.Typewriter.open === 'function') {
+            window.Typewriter.open();
+        } else {
+            showNotification('打字机还没加载好', 'warning', 2200);
+        }
+    }
+
     function openMailbox() {
         if (window.Mailbox && typeof window.Mailbox.open === 'function') {
             window.Mailbox.open();
@@ -508,6 +519,15 @@
     function openHisPhone() {
         if (window.HisPhone && typeof window.HisPhone.open === 'function') {
             window.HisPhone.open();
+        } else {
+            showNotification('他的手机还没加载好', 'warning', 2200);
+        }
+    }
+
+    /* 主页直达：他的手机 → 摸鱼 / 概率 */
+    function openHisApp(app) {
+        if (window.HisPhone && typeof window.HisPhone.openApp === 'function') {
+            window.HisPhone.openApp(app);
         } else {
             showNotification('他的手机还没加载好', 'warning', 2200);
         }

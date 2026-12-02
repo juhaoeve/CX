@@ -1211,6 +1211,14 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
     }
     messageDiv.innerHTML = messageHTML;
 
+    /* 情绪词：贴在这个气泡的右下角，只给他自己的话 */
+    if (msg.mood && msg.sender !== 'user' && !msg.recalled && !_pay && !_gift && !(msg.special && (msg.special.card || msg.special.survey))) {
+        const moodTag = document.createElement('span');
+        moodTag.className = 'msg-mood';
+        moodTag.textContent = msg.mood;
+        messageDiv.appendChild(moodTag);
+    }
+
     let actionsHTML = '';
     if (msg.recalled) {
         // 撤回的消息只保留删除
@@ -1349,6 +1357,14 @@ function renderMessages(preserveScroll = false) {
 const addMessage = (message) => {
     if (window.TalkGate && typeof window.TalkGate.shouldDrop === 'function' && window.TalkGate.shouldDrop(message)) return;
     if (!(message.timestamp instanceof Date)) message.timestamp = new Date(message.timestamp);
+
+    /* 他的话按 hpMood 掷一个情绪词挂在气泡右下（回复库 → 情绪 管开关和词表） */
+    if (message.sender && message.sender !== 'user'
+        && (!message.type || message.type === 'normal')
+        && !message.mood && !message.recalled && message.text
+        && window.ExtraLib && typeof window.ExtraLib.rollMood === 'function') {
+        try { message.mood = window.ExtraLib.rollMood(); } catch (e) { }
+    }
     
     const container = DOMElements.chatContainer;
     const wasEmpty = messages.length === 0;

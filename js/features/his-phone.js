@@ -466,8 +466,22 @@
         if (!screen) return;
         const body = screen.querySelector('#hp-prob-body');
         if (!body) return;
-        const list = (window.ExtraLib && window.ExtraLib.PROBS) || [];
-        if (!list.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
+        const all = (window.ExtraLib && window.ExtraLib.PROBS) || [];
+        if (!all.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
+        /* 只留最常动的那几项，其余按默认值在后台跑 */
+        const MAIN = [
+            'chatExtra', 'chatQuote', 'chatSticker', 'chatEmoji', 'chatReadNoReply',
+            'hpMood', 'hpFish', 'hpFail',
+            'momentsPost', 'momentsReply',
+            'mailBack', 'mailNew',
+            'callIn',
+            'presenceBoot', 'presenceTick',
+            'patrolMeBoot', 'patrolMeTick',
+            'leaveTaLeave', 'leaveTaBack',
+            'ycTaAutoThrow', 'ycTaThrowBack',
+            'farmHarvest'
+        ];
+        const list = all.filter(p => MAIN.indexOf(p.k) !== -1);
         const bar = screen.querySelector('#hp-prob-bar');
         const ttl = screen.querySelector('#hp-prob .hp-chat-title span');
         if (ttl) ttl.textContent = '共 ' + list.length + ' 项';
@@ -490,7 +504,6 @@
             html += `<div class="hp-prob-row">
                 <span class="hp-prob-main">
                     <b class="hp-prob-name">${esc(p.n)}</b>
-                    <span class="hp-prob-desc">${esc(p.t || '')}</span>
                 </span>
                 <span class="hp-prob-ctl">
                     <button data-prob="${esc(p.k)}" data-step="-1" title="少一点">−</button>
@@ -1549,5 +1562,16 @@
         if (el) el.style.zIndex = '';
     }
 
-    window.HisPhone = { open: open, close: close };
+    window.HisPhone = {
+        open: open,
+        close: close,
+        /* 主页快捷入口：直接落到某个应用，不再走锁屏 */
+        openApp: function (app) {
+            open();
+            unlocked = true;
+            buf = '';
+            const ok = ['chat', 'notes', 'album', 'fish', 'prob'];
+            showView(ok.indexOf(app) !== -1 ? app : 'home');
+        }
+    };
 })();

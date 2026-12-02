@@ -50,6 +50,15 @@
         } catch (e) { }
     }
 
+    /* 聊天里他的每条话，按 hpMood 掷一次要不要带情绪 */
+    function rollMood() {
+        try {
+            if (!moodOn()) return '';
+            if (Math.random() >= prob('hpMood', 0.45)) return '';
+            return pick((typeof customMoods !== 'undefined' && Array.isArray(customMoods) && customMoods.length) ? customMoods : DEFAULT_MOODS);
+        } catch (e) { return ''; }
+    }
+
     /* ---------- 概率表 ---------- */
     /* k 是键，g 是分组，n 是名字，d 是默认值，t 是一句说明 */
     const PROBS = [
@@ -284,6 +293,7 @@
         pick: pick,
         moodOn: moodOn,
         setMoodOn: setMoodOn,
+        rollMood: rollMood,
         prob: prob,
         setProb: setProb,
         resetProb: resetProb,

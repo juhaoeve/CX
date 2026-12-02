@@ -164,9 +164,9 @@
         }
         putChar(ch);
         pressKey(ch);
-        let delay = 105 + Math.random() * 175;
-        if (Math.random() < 0.06) delay += 420 + Math.random() * 820;   // 偶尔停下来想一下
-        if (col >= LINE_CHARS) delay += 300;                            // 换行前顿一下
+        let delay = 190 + Math.random() * 330;
+        if (Math.random() < 0.08) delay += 600 + Math.random() * 900;   // 偶尔停下来想一下
+        if (col >= LINE_CHARS) delay += 420;                            // 换行前顿一下
         timer = setTimeout(step, delay);
     }
 
@@ -174,7 +174,7 @@
         stop();
         running = true;
         resetPaper();
-        timer = setTimeout(step, 900 + Math.random() * 900);
+        timer = setTimeout(step, 1300 + Math.random() * 1000);
     }
 
     function stop() {

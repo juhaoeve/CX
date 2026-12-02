@@ -52,18 +52,28 @@
 
     function online() {
         var name = partnerName();
-        var msg = {
-            id: Date.now() + Math.random(),
-            sender: 'system',
-            text: '「' + name + '」上线了',
-            timestamp: new Date(),
-            type: 'system'
-        };
+        var done = false;
+        /* 统一交给 LeaveChat：他上线一定留一条提示，点也跟着变绿 */
         try {
-            if (typeof addMessage === 'function') addMessage(msg);
-            else if (typeof window.addMessage === 'function') window.addMessage(msg);
+            if (window.LeaveChat && typeof window.LeaveChat.sayOnline === 'function') {
+                window.LeaveChat.sayOnline();
+                done = true;
+            }
         } catch (e) { }
-        setOnline();
+        if (!done) {
+            var msg = {
+                id: Date.now() + Math.random(),
+                sender: 'system',
+                text: '「' + name + '」上线了',
+                timestamp: new Date(),
+                type: 'system'
+            };
+            try {
+                if (typeof addMessage === 'function') addMessage(msg);
+                else if (typeof window.addMessage === 'function') window.addMessage(msg);
+            } catch (e) { }
+            setOnline();
+        }
         var s = load();
         s.at = Date.now();
         save(s);
