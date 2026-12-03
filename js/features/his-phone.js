@@ -340,8 +340,9 @@
         const all = chatEntries();
         const hist = all.filter(e => !e.failed);
         const fails = all.filter(e => e.failed);
-        /* 没发出去的那几条永远压在最后，不随聊天记录滚走 */
-        const list = hist.slice(Math.max(0, hist.length - MAX_MSGS)).concat(fails);
+        /* 没发出去的那几条不随窗口滚走，但按时间落回它原本的位置 */
+        const list = hist.slice(Math.max(0, hist.length - MAX_MSGS)).concat(fails)
+            .sort((a, b) => (a.ts || 0) - (b.ts || 0));
 
         let html = '';
         let lastTs = 0;

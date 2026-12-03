@@ -365,7 +365,10 @@
     }
 
     /* ---------- 警告（只剩锁屏警告） ---------- */
+    let calmUntil = 0;   // 大方承认之后，他不会再追问，消停一阵
+
     function maybeWarn() {
+        if (Date.now() < calmUntil) return;
         if (Math.random() > CFG.warnChance) return;
         const card = {
             title: '锁屏警告',
@@ -373,6 +376,7 @@
             text: `屏幕亮了。${Math.random() < 0.5 ? '又在偷偷看我消息？' : '睡觉前不许再刷。'}`,
             options: [
                 { v: 'plead', label: '求饶', tone: 'yes' },
+                { v: 'admit', label: '大方承认', tone: 'yes' },
                 { v: 'ignore', label: '无视', tone: 'no' }
             ]
         };
@@ -460,6 +464,15 @@
                     }, 1300);
                 }, 800);
             }, 1500 + Math.random() * 1400);
+        } else if (act === 'admit') {
+            /* 大方承认：他就不追问了，也不再拿这事压你 */
+            msg.special.state = 'admit';
+            msg.special.card.result = `你大方承认了，「${partnerName()}」没再追问`;
+            calmUntil = Date.now() + 40 * 60 * 1000;
+            refresh();
+            setTimeout(() => {
+                taSay(cardLine(40) || '认得挺干脆，那就这样。');
+            }, 700 + Math.random() * 600);
         } else {
             msg.special.state = 'ignore';
             msg.special.card.result = '你选择了无视';
@@ -599,14 +612,14 @@
         if (!btn) return;
         const act = btn.dataset.cardAct;
         const id = btn.dataset.cardId;
-        if (!['plead', 'ignore', 'clean-yes', 'clean-no', 'dodge', 'take', 'rest-yes', 'rest-no'].includes(act)) return;
+        if (!['plead', 'admit', 'ignore', 'clean-yes', 'clean-no', 'dodge', 'take', 'rest-yes', 'rest-no'].includes(act)) return;
         e.preventDefault();
         e.stopPropagation();
         const msg = findMsg(id);
         if (!msg || !msg.special || msg.special.state !== 'pending') return;
         if (act === 'dodge' || act === 'take') {
             resolveThrow(msg, act);
-        } else if (act === 'plead' || act === 'ignore') {
+        } else if (act === 'plead' || act === 'admit' || act === 'ignore') {
             resolveWarn(msg, act);
         } else if (act === 'rest-yes' || act === 'rest-no') {
             resolveRest(msg, act);

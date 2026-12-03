@@ -9,6 +9,48 @@
     <meta name="theme-color" content="#000000">
 
     <title>传讯</title>
+
+    <style>
+        #cx-veil { position: fixed; inset: 0; z-index: 2147483000; display: none; flex-direction: column;
+            align-items: center; justify-content: center; gap: 14px; background: #141110; color: #e8ded6;
+            transition: opacity .26s ease; }
+        #cx-veil.on { display: flex; }
+        #cx-veil.out { opacity: 0; }
+        .cx-veil-ring { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(232, 222, 214, .2);
+            border-top-color: #c2a476; animation: cx-veil-spin .9s linear infinite; }
+        @keyframes cx-veil-spin { to { transform: rotate(360deg); } }
+        .cx-veil-txt { font-size: 12.5px; letter-spacing: 1.5px; opacity: .78; }
+    </style>
+    <script>
+        /* 切会话的那一趟：页面还没画出来就先盖上这层，别让人对着空白等 */
+        (function () {
+            var name = null;
+            try { name = sessionStorage.getItem('cxSwitchName'); } catch (e) { }
+            if (!name) return;                    /* 普通进站：不盖，一帧都不闪 */
+            var veil = document.createElement('div');
+            veil.id = 'cx-veil';
+            veil.className = 'on';
+            veil.innerHTML = '<span class="cx-veil-ring"></span><div class="cx-veil-txt">正在打开「' + name + '」…</div>';
+            (document.body || document.documentElement).appendChild(veil);
+            var t0 = Date.now(), off = false;
+            function done() {
+                if (off) return;
+                off = true;
+                try { sessionStorage.removeItem('cxSwitchName'); } catch (e) { }
+                veil.classList.add('out');
+                setTimeout(function () { if (veil && veil.parentNode) veil.parentNode.removeChild(veil); }, 320);
+            }
+            function tick() {
+                if (off) return;
+                var ready = document.body && document.body.getAttribute('data-cx-ready') === '1';
+                var el = Date.now() - t0;
+                if (ready && el > 220) return done();
+                if (el > 7000) return done();
+                setTimeout(tick, 90);
+            }
+            tick();
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.cn">
     <link href="https://fonts.googleapis.cn/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -19,10 +61,10 @@
     <script src="https://cdn.bootcdn.net/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
     <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css?v=1211cf">
-    <link rel="stylesheet" href="css/home.css?v=1211cf">
-    <link rel="stylesheet" href="css/farm.css?v=1211cf">
-    <link rel="stylesheet" href="css/profile.css?v=1211cf">
+    <link rel="stylesheet" href="css/styles.css?v=1211cj">
+    <link rel="stylesheet" href="css/home.css?v=1211cj">
+    <link rel="stylesheet" href="css/farm.css?v=1211cj">
+    <link rel="stylesheet" href="css/profile.css?v=1211cj">
 
     <style id="css-live-preview-style"></style>
 </head>
@@ -1944,6 +1986,7 @@
                         此代码绝对禁止商用和盈利行为，一旦发现追究到底
                     </p>
                     <p style="text-align: center; margin-bottom: 15px;">支持二改二传，感谢使用！</p>
+                    <p style="text-align: center; font-size: 12px; opacity: 0.65; margin-bottom: 10px;">当前版本 v1211cj</p>
                     <li style="text-align: center; font-size: 1.1em; color: #8A2BE2; list-style: none; margin: 5px 0;"><b>反对性别暴力</b></li>
                     <li style="text-align: center; font-size: 1.1em; color: #8A2BE2; list-style: none; margin: 5px 0;"><b>尊重不该是奢求,安全必须是底线</b></li>
                 </div>
@@ -2236,70 +2279,70 @@
 
 <div id="dg-editor-modal" style="display:none;"></div>
     <!-- == 核心层 == -->
-    <script src="js/config.js?v=1211cf"></script>
-    <script src="js/utils.js?v=1211cf"></script>
-    <script src="js/backup-engine.js?v=1211cf"></script>
-    <script src="js/state.js?v=1211cf"></script>
-    <script src="js/core.js?v=1211cf"></script>
+    <script src="js/config.js?v=1211cj"></script>
+    <script src="js/utils.js?v=1211cj"></script>
+    <script src="js/backup-engine.js?v=1211cj"></script>
+    <script src="js/state.js?v=1211cj"></script>
+    <script src="js/core.js?v=1211cj"></script>
 
     <!-- 概率表要最先加载，后面的模块用它接管自己的概率 -->
-    <script src="js/features/extra-lib.js?v=1211cf"></script>
+    <script src="js/features/extra-lib.js?v=1211cj"></script>
 
     <!-- == 功能模块 == -->
-    <script src="js/features/mood.js?v=1211cf"></script>
-    <script src="js/features/envelope.js?v=1211cf"></script>
-    <script src="js/features/reply-library.js?v=1211cf"></script>
-    <script src="js/features/theme-editor.js?v=1211cf"></script>
-    <script src="js/features/group-chat.js?v=1211cf"></script>
-    <script src="js/features/call.js?v=1211cf"></script>
+    <script src="js/features/mood.js?v=1211cj"></script>
+    <script src="js/features/envelope.js?v=1211cj"></script>
+    <script src="js/features/reply-library.js?v=1211cj"></script>
+    <script src="js/features/theme-editor.js?v=1211cj"></script>
+    <script src="js/features/group-chat.js?v=1211cj"></script>
+    <script src="js/features/call.js?v=1211cj"></script>
 
     <!-- == 主页 与 朋友圈 == -->
-    <script src="js/features/card-pool.js?v=1211cf"></script>
-    <script src="js/features/fun-extras.js?v=1211cf"></script>
-    <script src="js/features/moments.js?v=1211cf"></script>
-    <script src="js/features/home-tools.js?v=1211cf"></script>
-    <script src="js/features/home.js?v=1211cf"></script>
-    <script src="js/features/work-view.js?v=1211cf"></script>
-    <script src="js/features/time-gap.js?v=1211cf"></script>
-    <script src="js/features/unread-dots.js?v=1211cf"></script>
-    <script src="js/features/chat-list.js?v=1211cf"></script>
-    <script src="js/features/music-room.js?v=1211cf"></script>
-    <script src="js/features/novel-room.js?v=1211cf"></script>
-    <script src="js/features/typewriter.js?v=1211cf"></script>
-    <script src="js/features/game-room.js?v=1211cf"></script>
-<script src="js/features/game-arcade.js?v=1211cf"></script>
-    <script src="js/features/card-tricks.js?v=1211cf"></script>
-    <script src="js/features/wallet.js?v=1211cf"></script>
-    <script src="js/features/tease.js?v=1211cf"></script>
-    <script src="js/features/yellow-card.js?v=1211cf"></script>
-    <script src="js/features/patrol.js?v=1211cf"></script>
-    <script src="js/features/qa.js?v=1211cf"></script>
-    <script src="js/features/survey.js?v=1211cf"></script>
-    <script src="js/features/location-map.js?v=1211cf"></script>
-    <script src="js/features/leave-chat.js?v=1211cf"></script>
-    <script src="js/features/ta-letter.js?v=1211cf"></script>
-    <script src="js/features/farm.js?v=1211cf"></script>
-    <script src="js/features/partner-profile.js?v=1211cf"></script>
-    <script src="js/features/presence.js?v=1211cf"></script>
-    <script src="js/features/voice-input.js?v=1211cf"></script>
-    <script src="js/features/patrol-me.js?v=1211cf"></script>
-    <script src="js/features/ta-card.js?v=1211cf"></script>
-    <script src="js/features/intimate.js?v=1211cf"></script>
-    <script src="js/features/shop.js?v=1211cf"></script>
-    <script src="js/features/mailbox.js?v=1211cf"></script>
-<script src="js/features/treasure.js?v=1211cf"></script>
-    <script src="js/features/his-phone.js?v=1211cf"></script>
-<script src="js/features/tools-dock.js?v=1211cf"></script>
-<script src="js/features/block.js?v=1211cf"></script>
-<script src="js/features/talk-gate.js?v=1211cf"></script>
+    <script src="js/features/card-pool.js?v=1211cj"></script>
+    <script src="js/features/fun-extras.js?v=1211cj"></script>
+    <script src="js/features/moments.js?v=1211cj"></script>
+    <script src="js/features/home-tools.js?v=1211cj"></script>
+    <script src="js/features/home.js?v=1211cj"></script>
+    <script src="js/features/work-view.js?v=1211cj"></script>
+    <script src="js/features/time-gap.js?v=1211cj"></script>
+    <script src="js/features/unread-dots.js?v=1211cj"></script>
+    <script src="js/features/chat-list.js?v=1211cj"></script>
+    <script src="js/features/music-room.js?v=1211cj"></script>
+    <script src="js/features/novel-room.js?v=1211cj"></script>
+    <script src="js/features/typewriter.js?v=1211cj"></script>
+    <script src="js/features/game-room.js?v=1211cj"></script>
+<script src="js/features/game-arcade.js?v=1211cj"></script>
+    <script src="js/features/card-tricks.js?v=1211cj"></script>
+    <script src="js/features/wallet.js?v=1211cj"></script>
+    <script src="js/features/tease.js?v=1211cj"></script>
+    <script src="js/features/yellow-card.js?v=1211cj"></script>
+    <script src="js/features/patrol.js?v=1211cj"></script>
+    <script src="js/features/qa.js?v=1211cj"></script>
+    <script src="js/features/survey.js?v=1211cj"></script>
+    <script src="js/features/location-map.js?v=1211cj"></script>
+    <script src="js/features/leave-chat.js?v=1211cj"></script>
+    <script src="js/features/ta-letter.js?v=1211cj"></script>
+    <script src="js/features/farm.js?v=1211cj"></script>
+    <script src="js/features/partner-profile.js?v=1211cj"></script>
+    <script src="js/features/presence.js?v=1211cj"></script>
+    <script src="js/features/voice-input.js?v=1211cj"></script>
+    <script src="js/features/patrol-me.js?v=1211cj"></script>
+    <script src="js/features/ta-card.js?v=1211cj"></script>
+    <script src="js/features/intimate.js?v=1211cj"></script>
+    <script src="js/features/shop.js?v=1211cj"></script>
+    <script src="js/features/mailbox.js?v=1211cj"></script>
+<script src="js/features/treasure.js?v=1211cj"></script>
+    <script src="js/features/his-phone.js?v=1211cj"></script>
+<script src="js/features/tools-dock.js?v=1211cj"></script>
+<script src="js/features/block.js?v=1211cj"></script>
+<script src="js/features/talk-gate.js?v=1211cj"></script>
 
     <!-- == 合并模块 == -->
-    <script src="js/games.js?v=1211cf"></script> 
-    <script src="js/features.js?v=1211cf"></script> 
-    <script src="js/data.js?v=1211cf"></script>
-    <script src="js/onboarding.js?v=1211cf"></script> 
-    <script src="js/listeners.js?v=1211cf"></script>
-    <script src="js/app.js?v=1211cf"></script>
+    <script src="js/games.js?v=1211cj"></script> 
+    <script src="js/features.js?v=1211cj"></script> 
+    <script src="js/data.js?v=1211cj"></script>
+    <script src="js/onboarding.js?v=1211cj"></script> 
+    <script src="js/listeners.js?v=1211cj"></script>
+    <script src="js/app.js?v=1211cj"></script>
 </body>
 </html>
 

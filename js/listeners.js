@@ -2336,10 +2336,6 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     coverInput.addEventListener('change', (e) => {
         const file = e.target.files[0];
         if (!file) return;
-        if (file.size > 2 * 1024 * 1024) {
-            showNotification('图片太大了，请上传 2MB 以内的图片', 'error');
-            return;
-        }
         cropImageToSquare(file, 200).then(base64Data => {
             try {
                 localforage.setItem(APP_PREFIX + 'playerCover', base64Data);

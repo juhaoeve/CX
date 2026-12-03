@@ -172,19 +172,17 @@
         } catch (e) {
             bg = '';
         }
-        /* 大图可能被放进了 IndexedDB，异步补一次 */
-        if (!bg) {
-            try {
-                if (typeof localforage !== 'undefined') {
-                    localforage.getItem(bgKey() + '_big').then((v) => {
-                        if (!bg && typeof v === 'string' && v.indexOf('data:image') === 0) {
-                            bg = v;
-                            applyBg();
-                        }
-                    }).catch(() => { });
-                }
-            } catch (e) { }
-        }
+        /* 大图可能被放进了 IndexedDB：先拿小图占位，再异步换成大图 */
+        try {
+            if (typeof localforage !== 'undefined') {
+                localforage.getItem(bgKey() + '_big').then((v) => {
+                    if (typeof v === 'string' && v.indexOf('data:image') === 0 && v !== bg) {
+                        bg = v;
+                        applyBg();
+                    }
+                }).catch(() => { });
+            }
+        } catch (e) { }
     }
 
     function applyBg() {
@@ -205,7 +203,8 @@
     /* 从大到小逐档试：宽 1080→340，质量 .80→.46 */
     const BG_LADDER = [
         [1080, 0.80], [900, 0.72], [768, 0.66],
-        [640, 0.60], [540, 0.55], [440, 0.50], [340, 0.46]
+        [640, 0.60], [540, 0.55], [440, 0.50], [340, 0.46],
+        [300, 0.44], [260, 0.42], [220, 0.40]
     ];
 
     function readImageFile(file) {
@@ -256,30 +255,78 @@
         } catch (e) { return Promise.resolve(false); }
     }
 
+    function readFileAsDataURL(file) {
+        return new Promise((resolve) => {
+            try {
+                const reader = new FileReader();
+                reader.onerror = () => resolve('');
+                reader.onload = (e) => resolve(String(e.target.result || ''));
+                reader.readAsDataURL(file);
+            } catch (e) { resolve(''); }
+        });
+    }
+
     /* 主页背景：先按原清晰度存 localStorage；收不下就整张挪进 IndexedDB；
-       两边都不行才一路压小。不因为「存不下」把人挡回去。 */
+       两边都不行才一路压小；实在一点空间都没有，也先把图显示上。
+       任何一步都不再把人挡在「图片太大」这句话前面。 */
     async function applyBgFromFile(file) {
-        const img = await readImageFile(file);
-        const full = encodeJpeg(img, 1080, 0.82);
-        let data = '';
+        let img = null;
+        try { img = await readImageFile(file); } catch (e) { img = null; }
 
-        try { localStorage.setItem(bgKey(), full); data = full; } catch (e) { data = ''; }
-
-        if (!data) {
-            const ok = await saveBigImage(bgKey() + '_big', full);
-            if (ok) {
-                data = full;
-                try { localStorage.removeItem(bgKey()); } catch (e) { }
-            } else {
-                data = fitIntoLocal(img, bgKey());
+        /* 浏览器解不出像素（HEIC 之类）：按原图直接上，先能换才是头等事 */
+        if (!img) {
+            const raw = await readFileAsDataURL(file);
+            if (!raw || raw.indexOf('data:image') !== 0) throw new Error('read');
+            const okBig = await saveBigImage(bgKey() + '_big', raw);
+            let okLocal = false;
+            if (!okBig) {
+                try { localStorage.setItem(bgKey(), raw); okLocal = true; } catch (e) { okLocal = false; }
             }
-        } else {
-            try { if (typeof localforage !== 'undefined') localforage.removeItem(bgKey() + '_big'); } catch (e) { }
+            bg = raw;
+            applyBg();
+            closeBgModal();
+            if (okBig || okLocal) showNotification('背景换好了', 'success', 1800);
+            else showNotification('先给你换上了，但存储满了存不住，刷新会回去', 'warning', 3200);
+            return true;
         }
 
-        if (!data) {
-            showNotification('浏览器存储满了，先清点东西再试', 'warning', 2800);
-            return false;
+        const full = encodeJpeg(img, 1080, 0.82);
+        let data = full;
+        let persisted = false;
+
+        /* 1. localStorage 放得下：最省事，刷新立刻就有 */
+        try { localStorage.setItem(bgKey(), full); persisted = true; } catch (e) { persisted = false; }
+
+        /* 2. 放不下就整张挪进 IndexedDB，清晰度一点不降；顺手留张小图当首屏占位 */
+        if (!persisted) {
+            try { localStorage.removeItem(bgKey()); } catch (e) { }
+            const okBig = await saveBigImage(bgKey() + '_big', full);
+            if (okBig) {
+                persisted = true;
+                try { fitIntoLocal(img, bgKey()); } catch (e) { }
+            }
+        }
+
+        /* 3. IndexedDB 也没有：一路往下压，压到塞得进 localStorage 为止 */
+        if (!persisted) {
+            try {
+                const small = fitIntoLocal(img, bgKey());
+                if (small) { data = small; persisted = true; }
+            } catch (e) { }
+        }
+
+        /* 4. 真的一点空间都没有：这一版至少先显示出来，只是刷新会回去 */
+        if (!persisted) {
+            try { data = encodeJpeg(img, 420, 0.40); } catch (e) { data = ''; }
+            if (!data) {
+                showNotification('浏览器存储彻底满了，先清点他手机/农场里的东西再换', 'warning', 2800);
+                return false;
+            }
+            bg = data;
+            applyBg();
+            closeBgModal();
+            showNotification('先给你换上了，但存储满了存不住，刷新会回去', 'warning', 3400);
+            return true;
         }
 
         bg = data;
@@ -626,19 +673,17 @@
             const v = localStorage.getItem(heroBgKey());
             heroBg = v && /^(data:image|linear-gradient|#|rgb)/.test(v) ? v : '';
         } catch (e) { heroBg = ''; }
-        /* 大图可能在 IndexedDB 里 */
-        if (!heroBg) {
-            try {
-                if (typeof localforage !== 'undefined') {
-                    localforage.getItem(heroBgKey() + '_big').then((v) => {
-                        if (!heroBg && typeof v === 'string' && v.indexOf('data:image') === 0) {
-                            heroBg = v;
-                            applyHeroBg();
-                        }
-                    }).catch(() => { });
-                }
-            } catch (e) { }
-        }
+        /* 大图可能在 IndexedDB 里：先占位再升级 */
+        try {
+            if (typeof localforage !== 'undefined') {
+                localforage.getItem(heroBgKey() + '_big').then((v) => {
+                    if (typeof v === 'string' && v.indexOf('data:image') === 0 && v !== heroBg) {
+                        heroBg = v;
+                        applyHeroBg();
+                    }
+                }).catch(() => { });
+            }
+        } catch (e) { }
     }
 
     function applyHeroBg() {
@@ -682,17 +727,18 @@
         } catch (e) {
             if (heroBg && /^data:image/.test(heroBg)) {
                 /* 换仓到 IndexedDB，别为了 5MB 把人拦在门外 */
+                applyHeroBg();   /* 先让它显示出来 */
                 saveBigImage(heroBgKey() + '_big', heroBg).then((ok) => {
                     if (ok) {
                         try { localStorage.removeItem(heroBgKey()); } catch (e2) { }
-                        applyHeroBg();
                     } else {
-                        showNotification('浏览器存储满了，先清点东西再试', 'warning', 2600);
+                        showNotification('先给你换上了，但存储满了存不住，刷新会回去', 'warning', 3200);
                     }
                 });
                 return;
             }
-            showNotification('存不下了，先清点东西再试', 'warning', 2600);
+            applyHeroBg();
+            showNotification('先给你换上了，但存储满了存不住，刷新会回去', 'warning', 3200);
         }
         applyHeroBg();
     }
