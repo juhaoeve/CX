@@ -5,12 +5,14 @@
     const CFG = {
         composeChance: 0.14,   // 开启拼好卡后，每次回完话有 14% 概率拼一句
         moneyChance: 0.09,      // 每次回完话有 9% 概率发红包或转账
+        photoChance: 0.05,      // 每次回完话有 5% 概率从相册挑张照片发过来
         minCards: 3,
         maxCards: 5
     };
     if (window.BindProb) window.BindProb(CFG, {
         composeChance: 'chatCompose',
-        moneyChance: 'chatMoney'
+        moneyChance: 'chatMoney',
+        photoChance: 'chatPhoto'
     });
 
     function S() {
@@ -198,6 +200,40 @@
         return pool[Math.floor(Math.random() * pool.length)];
     }
 
+    /* 他从手机相册里挑一张发过来 */
+    let lastPhotoSrc = '';
+    function maybePhoto() {
+        if (!window.HisPhone || typeof window.HisPhone.randomPhoto !== 'function') return;
+        let pick = null;
+        try { pick = window.HisPhone.randomPhoto(lastPhotoSrc); } catch (e) { return; }
+        if (!pick || !pick.src) return;
+        lastPhotoSrc = pick.src;
+
+        const captions = ['', '', '刚翻到的', '这张还留着', '你猜我存了哪张', '翻相册翻到的', '这张没删'];
+        const cap = captions[Math.floor(Math.random() * captions.length)];
+
+        setTimeout(() => {
+            try {
+                addMessage({
+                    id: Date.now() + Math.floor(Math.random() * 1000),
+                    sender: partnerName(),
+                    text: cap,
+                    image: pick.src,
+                    timestamp: new Date(),
+                    status: 'received',
+                    favorited: false,
+                    note: null,
+                    type: 'normal',
+                    fromPhone: true
+                });
+                if (typeof window.playSound === 'function') { try { window.playSound('message'); } catch (e) { } }
+                if (typeof window._sendPartnerNotification === 'function') {
+                    try { window._sendPartnerNotification(partnerName(), '[照片]'); } catch (e) { }
+                }
+            } catch (e) { }
+        }, rand(1200, 2800));
+    }
+
     function afterPartnerReply() {
         // 锁屏警告：独立掷一次骰子，和钱、拼卡互不占用
         if (window.Tease && typeof window.Tease.maybeWarn === 'function') {
@@ -214,7 +250,9 @@
         const roll = Math.random();
         if (roll < CFG.moneyChance) {
             maybeMoney();
-        } else if (roll < CFG.moneyChance + CFG.composeChance) {
+        } else if (roll < CFG.moneyChance + CFG.photoChance) {
+            maybePhoto();
+        } else if (roll < CFG.moneyChance + CFG.photoChance + CFG.composeChance) {
             maybeCompose();
         }
     }
@@ -232,6 +270,7 @@
         buildCompose,
         maybeCompose,
         maybeMoney,
+        maybePhoto,
         notifyStolen,
         get composeOn() { return composeOn(); }
     };

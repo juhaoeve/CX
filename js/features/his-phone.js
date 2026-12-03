@@ -1598,6 +1598,9 @@
         if (el) el.style.zIndex = '';
     }
 
+    /* 相册先读进内存：主聊天里「发张照片」要用 */
+    try { loadAlbum(); } catch (e) { }
+
     window.HisPhone = {
         open: open,
         close: close,
@@ -1621,6 +1624,19 @@
             S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
             save();
             if (screen && !screen.classList.contains('hp-hidden')) renderChat();
+        },
+        /* 他从相册里随手抽一张（主聊天里「发张照片」用）；avoid 传上一张的 src，免得连着发同一张 */
+        randomPhoto: function (avoid) {
+            try {
+                if (!albumLoaded) { loadAlbum(); return null; }
+                const pool = albumPhotos().filter(p => p && p.src && String(p.src).length <= 420000 && p.src !== avoid);
+                if (!pool.length) {
+                    const any = albumPhotos().filter(p => p && p.src && String(p.src).length <= 420000);
+                    if (!any.length) return null;
+                    return any[Math.floor(Math.random() * any.length)];
+                }
+                return pool[Math.floor(Math.random() * pool.length)];
+            } catch (e) { return null; }
         }
     };
 })();

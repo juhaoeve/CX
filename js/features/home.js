@@ -172,6 +172,19 @@
         } catch (e) {
             bg = '';
         }
+        /* 大图可能被放进了 IndexedDB，异步补一次 */
+        if (!bg) {
+            try {
+                if (typeof localforage !== 'undefined') {
+                    localforage.getItem(bgKey() + '_big').then((v) => {
+                        if (!bg && typeof v === 'string' && v.indexOf('data:image') === 0) {
+                            bg = v;
+                            applyBg();
+                        }
+                    }).catch(() => { });
+                }
+            } catch (e) { }
+        }
     }
 
     function applyBg() {
@@ -188,33 +201,92 @@
         }
     }
 
-    function compressToBg(file) {
+    /* ---------- 图片先压到存得下，再谈「太大」 ---------- */
+    /* 从大到小逐档试：宽 1080→340，质量 .80→.46 */
+    const BG_LADDER = [
+        [1080, 0.80], [900, 0.72], [768, 0.66],
+        [640, 0.60], [540, 0.55], [440, 0.50], [340, 0.46]
+    ];
+
+    function readImageFile(file) {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
+            reader.onerror = () => reject(new Error('read'));
             reader.onload = (e) => {
                 const img = new Image();
-                img.onload = () => {
-                    const maxW = 1080;
-                    const scale = Math.min(1, maxW / img.width);
-                    const w = Math.max(1, Math.round(img.width * scale));
-                    const h = Math.max(1, Math.round(img.height * scale));
-                    const canvas = document.createElement('canvas');
-                    canvas.width = w;
-                    canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, w, h);
-                    try {
-                        resolve(canvas.toDataURL('image/jpeg', 0.8));
-                    } catch (err) {
-                        resolve(e.target.result);
-                    }
-                };
-                img.onerror = () => resolve(e.target.result);
+                img.onerror = () => reject(new Error('decode'));
+                img.onload = () => resolve(img);
                 img.src = e.target.result;
             };
-            reader.onerror = reject;
             reader.readAsDataURL(file);
         });
+    }
+
+    function encodeJpeg(img, maxW, q) {
+        const scale = Math.min(1, maxW / (img.width || maxW));
+        const w = Math.max(1, Math.round((img.width || maxW) * scale));
+        const h = Math.max(1, Math.round((img.height || maxW) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas.toDataURL('image/jpeg', q);
+    }
+
+    /* 一直往下压，直到 localStorage 收得下；一档都收不下就返回 '' */
+    function fitIntoLocal(img, key) {
+        for (let i = 0; i < BG_LADDER.length; i++) {
+            let data = '';
+            try { data = encodeJpeg(img, BG_LADDER[i][0], BG_LADDER[i][1]); } catch (e) { continue; }
+            if (!data) continue;
+            try {
+                localStorage.setItem(key, data);
+                return data;
+            } catch (e) { /* 这一档还是大，继续 */ }
+        }
+        return '';
+    }
+
+    /* localStorage 实在满了：把这张图放进 IndexedDB，不吃那 5MB */
+    function saveBigImage(key, data) {
+        try {
+            if (typeof localforage === 'undefined') return Promise.resolve(false);
+            return localforage.setItem(key, data).then(() => true).catch(() => false);
+        } catch (e) { return Promise.resolve(false); }
+    }
+
+    /* 主页背景：先按原清晰度存 localStorage；收不下就整张挪进 IndexedDB；
+       两边都不行才一路压小。不因为「存不下」把人挡回去。 */
+    async function applyBgFromFile(file) {
+        const img = await readImageFile(file);
+        const full = encodeJpeg(img, 1080, 0.82);
+        let data = '';
+
+        try { localStorage.setItem(bgKey(), full); data = full; } catch (e) { data = ''; }
+
+        if (!data) {
+            const ok = await saveBigImage(bgKey() + '_big', full);
+            if (ok) {
+                data = full;
+                try { localStorage.removeItem(bgKey()); } catch (e) { }
+            } else {
+                data = fitIntoLocal(img, bgKey());
+            }
+        } else {
+            try { if (typeof localforage !== 'undefined') localforage.removeItem(bgKey() + '_big'); } catch (e) { }
+        }
+
+        if (!data) {
+            showNotification('浏览器存储满了，先清点东西再试', 'warning', 2800);
+            return false;
+        }
+
+        bg = data;
+        applyBg();
+        closeBgModal();
+        showNotification('背景换好了', 'success', 1800);
+        return true;
     }
 
     function buildBgModal() {
@@ -253,26 +325,18 @@
                 return;
             }
             try {
-                const data = await compressToBg(file);
-                try {
-                    localStorage.setItem(bgKey(), data);
-                } catch (err) {
-                    showNotification('图片太大存不下，换张小一点的吧', 'warning', 2600);
-                    return;
-                }
-                bg = data;
-                applyBg();
-                closeBgModal();
-                showNotification('背景换好了', 'success', 1800);
+                await applyBgFromFile(file);
             } catch (err) {
                 console.warn('[home] 背景处理失败', err);
                 showNotification('这张图片读不出来，换一张试试', 'warning', 2400);
             }
+            e.target.value = '';
         });
 
         document.getElementById('hs-bg-reset').addEventListener('click', () => {
             bg = '';
             try { localStorage.removeItem(bgKey()); } catch (e) { }
+            try { if (typeof localforage !== 'undefined') localforage.removeItem(bgKey() + '_big'); } catch (e) { }
             applyBg();
             closeBgModal();
             showNotification('已恢复默认背景', 'success', 1800);
@@ -562,6 +626,19 @@
             const v = localStorage.getItem(heroBgKey());
             heroBg = v && /^(data:image|linear-gradient|#|rgb)/.test(v) ? v : '';
         } catch (e) { heroBg = ''; }
+        /* 大图可能在 IndexedDB 里 */
+        if (!heroBg) {
+            try {
+                if (typeof localforage !== 'undefined') {
+                    localforage.getItem(heroBgKey() + '_big').then((v) => {
+                        if (!heroBg && typeof v === 'string' && v.indexOf('data:image') === 0) {
+                            heroBg = v;
+                            applyHeroBg();
+                        }
+                    }).catch(() => { });
+                }
+            } catch (e) { }
+        }
     }
 
     function applyHeroBg() {
@@ -598,35 +675,39 @@
         heroBg = v || '';
         try {
             if (heroBg) localStorage.setItem(heroBgKey(), heroBg);
-            else localStorage.removeItem(heroBgKey());
+            else {
+                localStorage.removeItem(heroBgKey());
+                try { if (typeof localforage !== 'undefined') localforage.removeItem(heroBgKey() + '_big'); } catch (e3) { }
+            }
         } catch (e) {
-            showNotification('图太大了存不下，换张小一点的', 'warning', 2600);
+            if (heroBg && /^data:image/.test(heroBg)) {
+                /* 换仓到 IndexedDB，别为了 5MB 把人拦在门外 */
+                saveBigImage(heroBgKey() + '_big', heroBg).then((ok) => {
+                    if (ok) {
+                        try { localStorage.removeItem(heroBgKey()); } catch (e2) { }
+                        applyHeroBg();
+                    } else {
+                        showNotification('浏览器存储满了，先清点东西再试', 'warning', 2600);
+                    }
+                });
+                return;
+            }
+            showNotification('存不下了，先清点东西再试', 'warning', 2600);
         }
         applyHeroBg();
     }
 
-    function compressToHeroBg(file) {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = reject;
-            reader.onload = (e) => {
-                const img = new Image();
-                img.onerror = reject;
-                img.onload = () => {
-                    const maxW = 1000;
-                    const scale = Math.min(1, maxW / img.width);
-                    const w = Math.round(img.width * scale);
-                    const h = Math.round(img.height * scale);
-                    const canvas = document.createElement('canvas');
-                    canvas.width = w; canvas.height = h;
-                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-                    try { resolve(canvas.toDataURL('image/jpeg', 0.78)); }
-                    catch (err) { reject(err); }
-                };
-                img.src = e.target.result;
-            };
-            reader.readAsDataURL(file);
-        });
+    async function compressToHeroBg(file) {
+        const img = await readImageFile(file);
+        let best = '';
+        for (let i = 0; i < BG_LADDER.length; i++) {
+            let data = '';
+            try { data = encodeJpeg(img, BG_LADDER[i][0], BG_LADDER[i][1]); } catch (e) { continue; }
+            if (!data) continue;
+            best = data;
+            if (data.length <= 600 * 1024) return data;   /* 够小就不压了 */
+        }
+        return best;
     }
 
     function buildHeroBgModal() {

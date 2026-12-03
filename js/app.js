@@ -18,6 +18,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 800);
     };
 
+    /* 从聊天列表切会话回来的：跳过开场动画，直接进聊天 */
+    const skipSplash = (() => {
+        try {
+            if (sessionStorage.getItem('cxSkipSplash') === '1') {
+                sessionStorage.removeItem('cxSkipSplash');
+                return true;
+            }
+        } catch (e) { }
+        return false;
+    })();
+    if (skipSplash) {
+        try {
+            document.body.setAttribute('data-cx-skip', '1');
+            if (welcomeScreen) { welcomeScreen.classList.add('hidden'); welcomeScreen.style.display = 'none'; }
+        } catch (e) { }
+    }
+
     const safeAwait = async (promise, fallback = null) => {
         try {
             return await promise;
@@ -85,7 +102,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         updateLoader('连接成功，欢迎回来。', '100%');
-        setTimeout(hideWelcomeScreen, 3500);
+        setTimeout(hideWelcomeScreen, skipSplash ? 0 : 3500);
+        try { document.body.setAttribute('data-cx-ready', '1'); } catch (e) { }
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') {
@@ -179,7 +197,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.warn('[boot] 初始化失败后的恢复也失败:', recoverErr);
         }
         updateLoader('加载遇到问题，已强制进入...', '100%');
-        setTimeout(hideWelcomeScreen, 3500);
+        setTimeout(hideWelcomeScreen, skipSplash ? 0 : 3500);
+        try { document.body.setAttribute('data-cx-ready', '1'); } catch (e) { }
     }
 });
 const stickerInput = document.getElementById('sticker-file-input');

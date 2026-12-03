@@ -545,6 +545,8 @@ window.deleteAnniversaryItem = function(id) {
 const _BACKUP_PREFIX = 'BACKUP_V1_';
 function _backupCriticalData() {
     if (window._skipBackup) return;
+    /* 切会话时已经整体落过盘，这一遍全量备份纯属白等，跳过 */
+    if (window.__skipBackupOnce) { window.__skipBackupOnce = false; return; }
     try {
         const backupPayload = {
             ts: Date.now(),

@@ -84,8 +84,8 @@
             console.warn('[chatlist] 读取会话列表失败', e);
         }
 
-        const out = [];
-        for (const s of list) {
+        /* 会话之间互不依赖，并发读，别一条一条串着等 */
+        const out = (await Promise.all(list.map(async (s) => {
             const p = PFX() + s.id + '_';
             const rec = {
                 id: s.id,
@@ -97,9 +97,12 @@
                 mine: s.id === SESSION_ID
             };
             try {
-                const st = await localforage.getItem(p + 'chatSettings');
+                const [st, avatar] = await Promise.all([
+                    localforage.getItem(p + 'chatSettings'),
+                    localforage.getItem(p + 'partnerAvatar')
+                ]);
                 if (st && st.partnerName) rec.name = st.partnerName;
-                rec.avatar = await localforage.getItem(p + 'partnerAvatar');
+                rec.avatar = avatar;
 
                 const gsRaw = localStorage.getItem(groupKeyOf(s.id));
                 if (gsRaw) {
@@ -129,8 +132,8 @@
             } catch (e) {
                 console.warn('[chatlist] 读取会话失败', s.id, e);
             }
-            out.push(rec);
-        }
+            return rec;
+        })));
 
         // 按最新活动排序，当前会话置顶
         out.sort((a, b) => {
@@ -238,6 +241,13 @@
         try {
             if (id === SESSION_ID) return true;
 
+            const label = nameOfId(id);
+            /* 立刻盖上过渡层：保存 + 重载这一两秒别让人以为点空了 */
+            showSwitchVeil(label);
+            try { sessionStorage.setItem('cxSwitchName', label); } catch (e) { }
+            try { sessionStorage.setItem('cxSkipSplash', '1'); } catch (e) { }
+            try { window.__skipBackupOnce = true; } catch (e) { }
+
             if (typeof saveData === 'function') {
                 try { await saveData(); } catch (e) { console.warn('[chatlist] 保存当前会话失败', e); }
             }
@@ -267,6 +277,23 @@
         }
     }
     window.switchSessionSoft = softSwitch;
+
+    function nameOfId(id) {
+        const it = (items || []).find(x => x.id === id);
+        return (it && it.name) || '这段关系';
+    }
+
+    /* 过渡层用的就是 index.html 里那层 #cx-veil，重载前先点亮 */
+    function showSwitchVeil(name) {
+        try {
+            const v = document.getElementById('cx-veil');
+            if (!v) return;
+            const t = v.querySelector('.cx-veil-txt');
+            if (t) t.textContent = '正在打开「' + name + '」…';
+            v.classList.remove('out');
+            v.classList.add('on');
+        } catch (e) { }
+    }
 
     async function enterSession(id) {
         hide();
@@ -497,9 +524,19 @@
         const flag = PFX() + 'enterChatAfterReload';
         if (sessionStorage.getItem(flag) === '1') {
             sessionStorage.removeItem(flag);
-            [700, 1500, 2600].forEach(ms => setTimeout(() => {
-                try { if (typeof window.hideHome === 'function') window.hideHome(); } catch (e) { }
-            }, ms));
+            const go = () => {
+                // 切会话回来的这一趟跳过了开场动画，落到聊天页也要早一点
+                const fast = !!(document.body && document.body.getAttribute('data-cx-skip') === '1');
+                const delays = fast ? [120, 400, 900, 1600] : [700, 1500, 2600];
+                delays.forEach(ms => setTimeout(() => {
+                    try { if (typeof window.hideHome === 'function') window.hideHome(); } catch (e) { }
+                }, ms));
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', () => setTimeout(go, 0));
+            } else {
+                go();
+            }
         }
     } catch (e) { }
 
