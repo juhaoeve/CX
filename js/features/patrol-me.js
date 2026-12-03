@@ -18,12 +18,17 @@
         ignoreAngry: 0.5,        // 无视之后对方生气的概率
         lockChance: 0.6,         // 生气之后再锁屏的概率
         lockSeconds: 30,
-        pleaChance: 0.6          // 锁屏上求饶被放过的概率（只有一次机会）
+        pleaChance: 0.6,         // 锁屏上求饶被放过的概率（只有一次机会）
+        busyPass: 0.9,           // 说「我在忙」被放过的概率
+        busyLockPass: 0.85,      // 锁屏上说「我在忙」，提前开锁的概率
+        busyExtra: 15 * 60 * 1000 // 说了在忙，下一次查岗往后推多久
     };
     if (window.BindProb) window.BindProb(CFG, {
         bootChance: 'patrolMeBoot',
         tickChance: 'patrolMeTick',
         pleaPass: 'patrolMePlea',
+        busyPass: 'patrolMeBusy',
+        busyLockPass: 'patrolMeBusyLock',
         ignoreAngry: 'patrolMeAngry',
         lockChance: 'patrolMeLock',
         pleaChance: 'patrolMeLockPlea'
@@ -134,9 +139,35 @@
                 <div class="pm-lock-title">「${partnerName()}」把手机锁了</div>
                 <div class="pm-lock-num" id="pm-lock-num">${Math.ceil(total / 1000)}</div>
                 <div class="pm-lock-sub">等一会儿再解锁</div>
-                <button class="pm-lock-plea" id="pm-lock-plea" type="button">求饶一次</button>
+                <div class="pm-lock-acts">
+                    <button class="pm-lock-plea" id="pm-lock-plea" type="button">求饶一次</button>
+                    <button class="pm-lock-plea" id="pm-lock-busy" type="button">我在忙</button>
+                </div>
             </div>`;
         document.body.appendChild(lockEl);
+
+        /* 说一句「我在忙」：他多半先把锁打开，也不追问 */
+        const busyBtn = lockEl.querySelector('#pm-lock-busy');
+        if (busyBtn) {
+            busyBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (busyBtn.disabled) return;
+                busyBtn.disabled = true;
+                if (Math.random() < CFG.busyLockPass) {
+                    const st = state();
+                    st.lastAt = Date.now() + CFG.busyExtra;
+                    saveState(st);
+                    unlock();
+                    sysText('你说在忙，他把锁打开了');
+                    setTimeout(() => taSay(cardLine() || pick(['那你先忙，忙完回我一句。', '忙就先忙，我不催。', '行，等你忙完。'])), 500);
+                    refresh();
+                } else {
+                    busyBtn.textContent = '他不信，还得等';
+                    busyBtn.classList.add('is-off');
+                }
+            });
+        }
 
         const pleaBtn = lockEl.querySelector('#pm-lock-plea');
         if (pleaBtn) {
@@ -198,6 +229,7 @@
             text: `「${partnerName()}」问你：刚才在干嘛，怎么不回我。`,
             options: [
                 { v: 'pm-plea', label: '求饶', tone: 'yes' },
+                { v: 'pm-busy', label: '我在忙', tone: 'yes' },
                 { v: 'pm-ignore', label: '无视', tone: 'no' }
             ]
         });
@@ -233,6 +265,27 @@
         }
     }
 
+    /* 「我在忙」：他基本都放你一马，后面的查岗也往后推一截 */
+    function handleBusy(msg) {
+        const pass = Math.random() < CFG.busyPass;
+        msg.special.state = pass ? 'agree' : 'refuse';
+        msg.special.card.result = pass
+            ? `「${partnerName()}」说：那先忙，忙完回我`
+            : `「${partnerName()}」问：忙什么呢`;
+        refresh();
+        if (pass) {
+            const st = state();
+            st.lastAt = Date.now() + CFG.busyExtra;
+            saveState(st);
+            setTimeout(() => taSay(cardLine() || pick(['那你先忙，忙完回我一句。', '忙你的，我不催。', '好，等你忙完。'])), 800);
+            refresh();
+        } else {
+            /* 半信半疑，但不会生气、不锁屏 */
+            setTimeout(() => taSay(pick(['忙什么呢，说一句嘛。', '那你忙完记得找我。', '行吧，先信你一次。'])), 900);
+            refresh();
+        }
+    }
+
     function handleIgnore(msg) {
         const angry = Math.random() < CFG.ignoreAngry;
         msg.special.state = angry ? 'refuse' : 'agree';
@@ -248,7 +301,7 @@
         const btn = e.target.closest('[data-card-act]');
         if (!btn) return;
         const act = btn.dataset.cardAct;
-        if (act !== 'pm-plea' && act !== 'pm-ignore') return;
+        if (act !== 'pm-plea' && act !== 'pm-ignore' && act !== 'pm-busy') return;
         e.preventDefault();
         e.stopPropagation();
         let msg = null;
@@ -257,6 +310,7 @@
         } catch (err) { }
         if (!msg || !msg.special || msg.special.state !== 'pending') return;
         if (act === 'pm-plea') handlePlea(msg);
+        else if (act === 'pm-busy') handleBusy(msg);
         else handleIgnore(msg);
     }, true);
 

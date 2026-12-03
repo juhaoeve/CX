@@ -1365,6 +1365,29 @@ const addMessage = (message) => {
         && window.ExtraLib && typeof window.ExtraLib.rollMood === 'function') {
         try { message.mood = window.ExtraLib.rollMood(); } catch (e) { }
     }
+
+    /* 字卡没发出去：概率页「字卡没发出去」管，他手机里发的不重复掷 */
+    if (message.sender && message.sender !== 'user'
+        && (!message.type || message.type === 'normal')
+        && !message.fromPhone && !message.recalled && !message.special
+        && message.text && !message.hint
+        && typeof window.prob === 'function') {
+        if (Math.random() < window.prob('chatNoSend', 0.08)) {
+            try { if (window.HisPhone && window.HisPhone.pushFailed) window.HisPhone.pushFailed(message.text); } catch (e) { }
+            addMessage({
+                id: 'g' + Date.now() + Math.random(),
+                sender: 'system',
+                text: '',
+                hint: '他打好的那句没发出去',
+                timestamp: new Date(),
+                status: 'read',
+                type: 'ghost',
+                favorited: false,
+                note: null
+            });
+            return;
+        }
+    }
     
     const container = DOMElements.chatContainer;
     const wasEmpty = messages.length === 0;

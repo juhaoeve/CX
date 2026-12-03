@@ -9794,3 +9794,15 @@ html[data-theme="dark"] .tw-key {
     color: #3a2f24;
     background: radial-gradient(circle at 36% 28%, #f6eedf 0%, #e2d5bf 58%, #cbb79b 100%);
 }
+
+/* ---------- 主页单独打开的「摸鱼 / 概率」：不出返回主屏的箭头，× 直接回主页 ---------- */
+.hp-mask.hp-standalone #hp-fish .hp-back,
+.hp-mask.hp-standalone #hp-prob .hp-back { display: none; }
+.hp-mask.hp-standalone #hp-fish .hp-chat-head,
+.hp-mask.hp-standalone #hp-prob .hp-chat-head { padding-left: 18px; }
+
+/* ---------- 锁屏两个选择：求饶 / 我在忙 ---------- */
+.pm-lock-acts { display: flex; gap: 7px; margin-top: 8px; }
+.pm-lock-acts .pm-lock-plea { margin-top: 0; flex: 1; padding: 5px 0; letter-spacing: .8px; white-space: nowrap; }
+/* 三个选项的字卡：一行放得下，不挤 */
+.act-card-btns:has(> .act-card-btn:nth-child(3)) .act-card-btn { font-size: 11.5px; padding: 7px 2px; white-space: nowrap; }

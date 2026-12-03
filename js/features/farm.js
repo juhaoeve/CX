@@ -73,6 +73,9 @@
         taOnlineChance: 0.28,
         taOnlineTickMs: 100 * 1000,
         taHarvestChance: 0.45,
+        taCatchChance: 0.35,
+        taCollectChance: 0.35,
+        taBuyChance: 0.22,
         taAskChance: 0.30,
         askCooldown: 7 * 60 * 1000,
         hisPlantChance: 0.7,
@@ -84,6 +87,9 @@
     if (window.BindProb) window.BindProb(CFG, {
         taOnlineChance: 'farmOnline',
         taHarvestChance: 'farmHarvest',
+        taCatchChance: 'farmCatchFish',
+        taCollectChance: 'farmCollectPet',
+        taBuyChance: 'farmBuy',
         taAskChance: 'farmAsk',
         hisPlantChance: 'farmPlant',
         offlineChance: 'farmOffline'
@@ -416,30 +422,126 @@
         return list;
     }
 
+    /* 鱼塘 / 牧场：他也能撒饵换水、添水刷毛 */
+    function needyFish() {
+        const t = Date.now();
+        const list = [];
+        S.ponds.forEach((p, pi) => {
+            if (!p.unlocked) return;
+            p.fish.forEach((f, fi) => {
+                if (!f.kind || fishReady(f, t)) return;
+                if (Number(f.bait || 0) < CFG.fishBaitMax) list.push({ pi, fi, f, kind: 'bait', pri: Number(f.bait || 0) === 0 ? 2 : 1 });
+                else if (Number(f.water || 0) < CFG.fishWaterMax) list.push({ pi, fi, f, kind: 'water', pri: 0 });
+            });
+        });
+        list.sort((a, b) => b.pri - a.pri);
+        return list;
+    }
+
+    function needyPets() {
+        const t = Date.now();
+        const list = [];
+        S.barns.forEach((b, bi) => {
+            b.slots.forEach((a, si) => {
+                if (!a.kind || animalReady(a, t)) return;
+                if (Number(a.water || 0) < CFG.petWaterMax) list.push({ bi, si, a, kind: 'water', pri: 2 });
+                else if (Number(a.brush || 0) < CFG.petBrushMax) list.push({ bi, si, a, kind: 'brush', pri: 1 });
+            });
+        });
+        list.sort((a, b) => b.pri - a.pri);
+        return list;
+    }
+
     function taCareOne(silent) {
         const list = needyCells();
-        if (!list.length) {
-            // 没有要照料的地，就去喂两口牲口
-            const hungry = hungryAnimals();
-            if (hungry.length && S.feed > 0 && Math.random() < 0.5) {
-                feedAnimal(hungry[0]);
-                const line = `「${partnerName()}」去牧场添了一槽饲料`;
-                addLog(line); save();
-                if (!silent) sysText(line);
-                return true;
-            }
-            return false;
+        if (list.length) {
+            const target = list[0];
+            const p = target.p;
+            const c = CROPS[p.crop];
+            let act = '';
+            if (target.kind === 'bug') { killBug(p); act = '捉掉了' + c.name + '上的虫'; }
+            else if (target.kind === 'water') { water(p); act = '给' + c.name + '浇了水'; }
+            else { fertilize(p); act = '给' + c.name + '施了肥'; }
+            const line = `「${partnerName()}」${act}`;
+            addLog(line); save();
+            if (!silent) sysText(line);
+            return true;
         }
-        const target = list[0];
-        const p = target.p;
-        const c = CROPS[p.crop];
-        let act = '';
-        if (target.kind === 'bug') { killBug(p); act = '捉掉了' + c.name + '上的虫'; }
-        else if (target.kind === 'water') { water(p); act = '给' + c.name + '浇了水'; }
-        else { fertilize(p); act = '给' + c.name + '施了肥'; }
-        const line = `「${partnerName()}」${act}`;
+
+        /* 鱼塘：撒饵 / 换水 */
+        const fishes = needyFish();
+        if (fishes.length) {
+            const it = fishes[0];
+            careFish(it.f, it.kind);
+            const meta = FISH[it.f.kind];
+            const act = it.kind === 'bait' ? `去 ${it.pi + 1} 号塘撒了一勺饵，${meta.name}游过来了` : `给 ${it.pi + 1} 号塘换了水`;
+            const line = `「${partnerName()}」${act}`;
+            addLog(line); save();
+            if (!silent) sysText(line);
+            return true;
+        }
+
+        /* 牧场：添水 / 刷毛 */
+        const pets = needyPets();
+        if (pets.length) {
+            const it = pets[0];
+            careAnimal(it.a, it.kind);
+            const meta = ANIMALS[it.a.kind];
+            const act = it.kind === 'water' ? `给${meta.name}添了水` : `给${meta.name}刷了刷毛`;
+            const line = `「${partnerName()}」${act}`;
+            addLog(line); save();
+            if (!silent) sysText(line);
+            return true;
+        }
+
+        /* 都没有，就去添两把饲料 */
+        const hungry = hungryAnimals();
+        if (hungry.length && S.feed > 0 && Math.random() < 0.5) {
+            feedAnimal(hungry[0]);
+            const line = `「${partnerName()}」去牧场添了一槽饲料`;
+            addLog(line); save();
+            if (!silent) sysText(line);
+            return true;
+        }
+        return false;
+    }
+
+    /* 鱼塘里能捞的、畜舍里能收的 */
+    function readyFishList() {
+        const t = Date.now();
+        const list = [];
+        S.ponds.forEach((p, pi) => { if (p.unlocked) p.fish.forEach((f, fi) => { if (fishReady(f, t)) list.push({ pi, fi, f }); }); });
+        return list;
+    }
+
+    function readyPetList() {
+        const t = Date.now();
+        const list = [];
+        S.barns.forEach((b, bi) => b.slots.forEach((a, si) => { if (animalReady(a, t)) list.push({ bi, si, a }); }));
+        return list;
+    }
+
+    function taCatchFish(silent) {
+        const list = readyFishList();
+        if (!list.length) return false;
+        const it = list[Math.floor(Math.random() * list.length)];
+        const meta = catchFish(it.f);
+        if (!meta) return false;
+        const line = `「${partnerName()}」把 ${it.pi + 1} 号塘的${meta.name}捞上来了（+1 ${meta.name}）`;
         addLog(line); save();
-        if (!silent) sysText(line);
+        if (!silent) { sysText(line); notify(line); }
+        return true;
+    }
+
+    function taCollectPet(silent) {
+        const list = readyPetList();
+        if (!list.length) return false;
+        const it = list[Math.floor(Math.random() * list.length)];
+        const r = collectAnimal(it);
+        if (!r) return false;
+        const line = `「${partnerName()}」收了${r.meta.name}的${r.meta.product}（+${r.qty} ${r.meta.product}）`;
+        addLog(line); save();
+        if (!silent) { sysText(line); notify(line); }
         return true;
     }
 
@@ -460,9 +562,11 @@
         let acted = false;
         if (Math.random() < 0.5 && heHarvestCorner()) acted = true;
         if (readyCells().length && Math.random() < CFG.taHarvestChance) acted = taHarvestOne(false) || acted;
+        else if (readyFishList().length && Math.random() < CFG.taCatchChance) acted = taCatchFish(false) || acted;
+        else if (readyPetList().length && Math.random() < CFG.taCollectChance) acted = taCollectPet(false) || acted;
         else if (Math.random() <= CFG.taOnlineChance) acted = taCareOne(false) || acted;
         if (maybeAsk()) acted = true;
-        if (Math.random() <= 0.22 && heBuySomething()) acted = true;
+        if (Math.random() <= CFG.taBuyChance && heBuySomething()) acted = true;
         if (acted) {
             save();
             if (screen && !screen.classList.contains('fm-hidden')) render(true);

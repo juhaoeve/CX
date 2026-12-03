@@ -470,16 +470,16 @@
         if (!all.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
         /* 只留最常动的那几项，其余按默认值在后台跑 */
         const MAIN = [
-            'chatExtra', 'chatQuote', 'chatSticker', 'chatEmoji', 'chatReadNoReply',
+            'chatExtra', 'chatQuote', 'chatSticker', 'chatEmoji', 'chatReadNoReply', 'chatNoSend',
             'hpMood', 'hpFish', 'hpFail',
             'momentsPost', 'momentsReply',
             'mailBack', 'mailNew',
             'callIn',
             'presenceBoot', 'presenceTick',
-            'patrolMeBoot', 'patrolMeTick',
+            'patrolMeBoot', 'patrolMeTick', 'patrolMeBusy', 'patrolMeBusyLock',
             'leaveTaLeave', 'leaveTaBack',
             'ycTaAutoThrow', 'ycTaThrowBack',
-            'farmHarvest'
+            'farmHarvest', 'farmCatchFish', 'farmCollectPet', 'farmBuy'
         ];
         const list = all.filter(p => MAIN.indexOf(p.k) !== -1);
         const bar = screen.querySelector('#hp-prob-bar');
@@ -1153,6 +1153,7 @@
                 type: 'normal',
                 favorited: false,
                 note: null,
+                fromPhone: true,
                 ...(mood ? { mood: mood } : {})
             });
         } catch (e) {
@@ -1230,15 +1231,6 @@
                             <button class="hp-app" data-app="album">
                                 <span class="hp-app-ico is-album"><i class="fas fa-images"></i></span>
                                 <span class="hp-app-label">相册</span>
-                            </button>
-                            <button class="hp-app" data-app="fish">
-                                <span class="hp-app-ico is-fish"><i class="fas fa-mug-hot"></i></span>
-                                <span class="hp-app-label">摸鱼</span>
-                                <em class="hp-badge" id="hp-badge-fish" style="display:none"></em>
-                            </button>
-                            <button class="hp-app" data-app="prob">
-                                <span class="hp-app-ico is-prob"><i class="fas fa-sliders"></i></span>
-                                <span class="hp-app-label">概率</span>
                             </button>
                         </div>
                         <div class="hp-home-foot">${esc(partnerName())} · 主屏</div>
@@ -1394,15 +1386,18 @@
             if (bad) { dropFailed(bad.dataset.fail); return; }
 
             const go = e.target.closest('[data-go]');
-            if (go) { showView(go.dataset.go); return; }
+            if (go) {
+                /* 从主页单独进来的摸鱼 / 概率：返回就是回主页，不落他手机主屏 */
+                if (screen.classList.contains('hp-standalone')) { close(); return; }
+                showView(go.dataset.go);
+                return;
+            }
 
             const app = e.target.closest('[data-app]');
             if (app) {
                 if (app.dataset.app === 'chat') { showView('chat'); return; }
                 if (app.dataset.app === 'notes') { showView('notes'); return; }
                 if (app.dataset.app === 'album') { showView('album'); return; }
-                if (app.dataset.app === 'fish') { showView('fish'); return; }
-                if (app.dataset.app === 'prob') { showView('prob'); return; }
                 if (app.dataset.app === 'treasure') {
                     if (window.Treasure && typeof window.Treasure.open === 'function') {
                         window.Treasure.open();
@@ -1522,6 +1517,7 @@
         closePickPhoto();
         loadAlbum();
         screen.classList.remove('hp-hidden');
+        screen.classList.remove('hp-standalone');
         screen.querySelector('#hp-lock').classList.remove('is-shake');
         const msg = screen.querySelector('#hp-lock-msg');
         if (msg) { msg.textContent = ''; msg.className = 'hp-lock-msg'; }
@@ -1571,7 +1567,20 @@
             unlocked = true;
             buf = '';
             const ok = ['chat', 'notes', 'album', 'fish', 'prob'];
-            showView(ok.indexOf(app) !== -1 ? app : 'home');
+            const v = ok.indexOf(app) !== -1 ? app : 'home';
+            /* 从主页进来的摸鱼 / 概率：不进他手机的主屏，也不给「返回主屏」 */
+            if (v === 'fish' || v === 'prob') screen.classList.add('hp-standalone');
+            showView(v);
+        },
+        /* 主聊天里他「没发出去」的那句，落在他的手机 → 聊天里 */
+        pushFailed: function (text) {
+            const t = String(text || '').trim();
+            if (!t) return;
+            load();
+            S.failed = S.failed || [];
+            S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
+            save();
+            if (screen && !screen.classList.contains('hp-hidden')) renderChat();
         }
     };
 })();
