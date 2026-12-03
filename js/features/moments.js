@@ -16,11 +16,17 @@
 
     /* ---------- 工具 ---------- */
     function storageKey() {
+        try { if (window.CxShared) return CxShared.key('home_moments'); } catch (e) { }
         try {
             return getStorageKey('home_moments');
         } catch (e) {
             return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'home_moments';
         }
+    }
+
+    async function keyForLoad() {
+        try { if (window.CxShared) return await CxShared.adoptLA('home_moments'); } catch (e) { }
+        return storageKey();
     }
 
     function esc(str) {
@@ -71,6 +77,53 @@
         return author === 'ta' ? (settings.partnerName || '梦角') : (settings.myName || '我');
     }
 
+    /* 共用朋友圈之后，每条动态 / 留言都带自己的署名，不再只有「我」和「TA」两种身份 */
+    function myLabel() {
+        try { if (window.CxShared) return CxShared.myName(); } catch (e) { }
+        try { return (settings.myName || '我'); } catch (e) { return '我'; }
+    }
+
+    function authorName(o) {
+        if (!o) return '';
+        if (o.name) return o.name;
+        if (o.author === 'me') return myLabel();
+        try { return CxShared.currentName(); } catch (e) { return nameOf('ta'); }
+    }
+
+    function authorAvatar(o) {
+        if (!o) return '';
+        if (o.author === 'me') return avatarOf('me');
+        if (o.avatar) return o.avatar;
+        const sid = o.sid || '';
+        if (sid) {
+            try {
+                const av = CxShared.avatarOfSid(sid);
+                if (av) return av;
+            } catch (e) { }
+        }
+        return avatarOf('ta');
+    }
+
+    /* 这条动态属于哪个角色（用于「让谁说一句」和 AI 选择说话人） */
+    function charOf(o) {
+        try {
+            if (window.CxShared) {
+                if (o && o.author === 'ta' && o.sid) {
+                    const p = CxShared.byId(o.sid);
+                    if (p) return p;
+                    return { id: o.sid, name: o.name || CxShared.currentName(), avatar: o.avatar || '' };
+                }
+                return CxShared.current();
+            }
+        } catch (e) { }
+        return { id: '', name: nameOf('ta'), avatar: avatarOf('ta') };
+    }
+
+    function lastComment(m) {
+        const cs = (m && Array.isArray(m.comments)) ? m.comments : [];
+        return cs.length ? cs[cs.length - 1] : null;
+    }
+
     async function persist() {
         try {
             await localforage.setItem(storageKey(), moments);
@@ -83,11 +136,19 @@
     async function load() {
         if (loaded) return;
         try {
-            const data = await localforage.getItem(storageKey());
+            const data = await localforage.getItem(await keyForLoad());
             if (Array.isArray(data)) {
                 moments = data.map(m => {
                     if (!m || typeof m !== 'object') return null;
                     if (!Array.isArray(m.comments)) m.comments = [];
+                    /* 老动态只有 me / ta 两种身份，补上署名，别在列表里变成空白 */
+                    if (!m.name) m.name = m.author === 'me' ? myLabel() : nameOf('ta');
+                    if (!m.sid && m.author === 'ta') { try { m.sid = CxShared.sid(); } catch (e) { } }
+                    m.comments.forEach(c => {
+                        if (!c || typeof c !== 'object') return;
+                        if (!c.name) c.name = c.author === 'me' ? myLabel() : nameOf('ta');
+                        if (!c.sid && c.author === 'ta') { try { c.sid = CxShared.sid(); } catch (e) { } }
+                    });
                     return m;
                 }).filter(Boolean);
             }
@@ -140,7 +201,7 @@
         }
 
         list.innerHTML = moments.map(m => {
-            const av = avatarOf(m.author);
+            const av = authorAvatar(m);
             const avHtml = av
                 ? `<img src="${esc(av)}" alt="">`
                 : `<i class="fas fa-user"></i>`;
@@ -150,10 +211,10 @@
             const comments = Array.isArray(m.comments) ? m.comments : [];
             const commentHtml = `
                 <div class="mm-comments">
-                    ${comments.map(c => `<div class="mm-comment" data-cid="${esc(c.id || '')}"><b>${esc(nameOf(c.author))}</b>${c.replyTo ? `<i class="mm-re">回复 ${esc(c.replyTo)}：</i>` : ''}<span>${esc(c.text)}</span></div>`).join('')}
+                    ${comments.map(c => `<div class="mm-comment" data-cid="${esc(c.id || '')}"><b>${esc(authorName(c))}</b>${c.replyTo ? `<i class="mm-re">回复 ${esc(c.replyTo)}：</i>` : ''}<span>${esc(c.text)}</span></div>`).join('')}
                     <div class="mm-comment-bar">
                         <button class="mm-comment-add" data-comment="${esc(m.id)}"><i class="fas fa-comment-dots"></i> 留言</button>
-                        <button class="mm-comment-add mm-comment-ta" data-tacomment="${esc(m.id)}"><i class="fas fa-wand-magic-sparkles"></i> 让 ${esc(nameOf('ta'))} 说一句</button>
+                        <button class="mm-comment-add mm-comment-ta" data-tacomment="${esc(m.id)}"><i class="fas fa-wand-magic-sparkles"></i> 让 ${esc(charOf(m).name)} 说一句</button>
                     </div>
                 </div>`;
             return `
@@ -161,7 +222,7 @@
                 <div class="mm-item-head">
                     <div class="mm-item-avatar">${avHtml}</div>
                     <div class="mm-item-meta">
-                        <div class="mm-item-name">${esc(nameOf(m.author))}</div>
+                        <div class="mm-item-name">${esc(authorName(m))}</div>
                         <div class="mm-item-time">${esc(fmtTime(m.time))}</div>
                     </div>
                     <button class="mm-item-del" data-del="${esc(m.id)}" title="删除"><i class="fas fa-trash-can"></i></button>
@@ -267,8 +328,9 @@
             const cBtn = e.target.closest('[data-comment]');
             const taBtn = e.target.closest('[data-tacomment]');
             if (taBtn) {
-                const ok = await taComment(taBtn.dataset.tacomment);
-                if (!ok) showNotification('TA 刚说过话，先等一会儿', 'warning', 2000);
+                const item0 = moments.find(m => m.id === taBtn.dataset.tacomment);
+                const ok = await charComment(taBtn.dataset.tacomment, item0 ? charOf(item0) : null);
+                if (!ok) showNotification('刚说过话，先等一会儿', 'warning', 2000);
                 return;
             }
             if (cBtn) {
@@ -292,6 +354,7 @@
                     item.comments.push({
                         id: 'c' + Date.now().toString(36),
                         author: 'me',
+                        name: myLabel(),
                         text,
                         time: new Date().toISOString()
                     });
@@ -325,6 +388,14 @@
             comments: [],
             time: new Date().toISOString()
         };
+        if (draftAuthor === 'ta') {
+            const c = charOf(null);
+            item.sid = c.id || '';
+            item.name = c.name || '';
+            item.avatar = c.avatar || '';
+        } else {
+            item.name = myLabel();
+        }
         moments.unshift(item);
 
         input.value = '';
@@ -376,13 +447,17 @@
         if (isOpen) renderList();
     }
 
-    async function taPost() {
+    async function taPost(char) {
         await load();
+        const c = char || charOf(null);
         const text = cardLine(52, TA_POST_FALLBACK);
         if (!text) return;
         moments.unshift({
             id: taNewId('m'),
             author: 'ta',
+            sid: c.id || '',
+            name: c.name || '',
+            avatar: c.avatar || '',
             text,
             images: [],
             comments: [],
@@ -392,43 +467,43 @@
         lastAutoAt = Date.now();
         await persist();
         repaintIfOpen();
-        try { showNotification(`「${nameOf('ta')}」发了一条朋友圈`, 'success', 2600); } catch (e) { }
+        try { showNotification(`「${c.name}」发了一条朋友圈`, 'success', 2600); } catch (e) { }
     }
 
-    async function taComment(momentId) {
+    /* 某个角色来留一句：可以回我，也可以回别的梦角 */
+    async function taComment(momentId, char) {
         await load();
         const item = moments.find(m => m.id === momentId);
         if (!item) return false;
         if (!Array.isArray(item.comments)) item.comments = [];
 
-        // 找到我最近的一条留言；TA 只对「我最后说的话」回一次，
-        // 而不是像以前那样一条动态一辈子只许 TA 留一次言。
-        let myIdx = -1;
-        for (let i = item.comments.length - 1; i >= 0; i--) {
-            if (item.comments[i].author === 'me') { myIdx = i; break; }
-        }
-        if (myIdx >= 0) {
-            const replied = item.comments.slice(myIdx + 1).some(c => c.author === 'ta');
-            if (replied) return false;
-        } else if (item.comments.some(c => c.author === 'ta')) {
-            return false;
-        }
+        const c = char || charOf(item);
+        const last = lastComment(item);
+        /* 同一个角色不连着说两句 */
+        if (last && last.author === 'ta' && (last.sid || '') === (c.id || '')) return false;
+
+        const replyTo = last
+            ? (last.author === 'me' ? myLabel() : (last.name || ''))
+            : '';
+        const text = cardLine(44, TA_REPLY_FALLBACK);
 
         item.comments.push({
             id: taNewId('c'),
             author: 'ta',
-            text: cardLine(44, TA_REPLY_FALLBACK),
-            replyTo: myIdx >= 0 ? (settings.myName || '我') : '',
+            sid: c.id || '',
+            name: c.name || '',
+            text,
+            replyTo: (replyTo && replyTo !== c.name) ? replyTo : '',
             time: new Date().toISOString()
         });
         await persist();
         repaintIfOpen();
         try {
-            if (myIdx >= 0) {
-                showNotification(`「${nameOf('ta')}」回复了你的留言`, 'success', 2800);
+            if (replyTo && replyTo !== c.name) {
+                showNotification(`「${c.name}」回复了「${replyTo}」`, 'success', 2800);
             } else {
                 const brief = String(item.text || '').slice(0, 10);
-                showNotification(`「${nameOf('ta')}」回复了你的朋友圈${brief ? '：' + brief + '…' : ''}`, 'success', 2800);
+                showNotification(`「${c.name}」留言了${brief ? '：' + brief + '…' : ''}`, 'success', 2800);
             }
         } catch (e) { }
         return true;
@@ -443,33 +518,42 @@
         window.__mmReplyTimers[momentId] = true;
         setTimeout(() => {
             delete window.__mmReplyTimers[momentId];
-            taComment(momentId).catch(() => { });
+            let c = null;
+            try { c = CxShared.pickOther([]) || CxShared.current(); } catch (e) { }
+            taComment(momentId, c).catch(() => { });
         }, delay);
     }
 
+    /* 有人说过话、并且最后一句不是自己说的，就还有得聊 */
     function needsReply(m) {
-        const cs = Array.isArray(m.comments) ? m.comments : [];
-        let myIdx = -1;
-        for (let i = cs.length - 1; i >= 0; i--) {
-            if (cs[i].author === 'me') { myIdx = i; break; }
-        }
-        if (myIdx >= 0) return !cs.slice(myIdx + 1).some(c => c.author === 'ta');
-        return m.author === 'me' ? !cs.some(c => c.author === 'ta') : false;
+        const last = lastComment(m);
+        if (!last) return m.author === 'me';
+        return true;
     }
 
-    function aiTick() {
-        // 一、TA 自己发一条
+    async function aiTick() {
+        let pool = [];
+        try { pool = await CxShared.peers(); } catch (e) { }
+        pool = (pool || []).filter(Boolean);
+        if (!pool.length) return;
+
+        // 一、随便哪个梦角发一条
         if (autoPosted < AI_POST_MAX && Date.now() - lastAutoAt > AI_POST_CD && Math.random() < (typeof window.prob === 'function' ? window.prob('momentsPost', 0.18) : 0.18)) {
-            taPost().catch(() => { });
+            const c = pool[Math.floor(Math.random() * pool.length)];
+            taPost(c).catch(() => { });
             return;
         }
-        // 二、给我还没被回过的动态 / 留言补一句
+        // 二、挑一条还有话可说的动态，换一个角色去接
         if (Math.random() < (typeof window.prob === 'function' ? window.prob('momentsCatch', 0.16) : 0.16)) {
-            const cand = moments.filter(needsReply).slice(0, 5);
-            if (cand.length) {
-                const pick = cand[Math.floor(Math.random() * cand.length)];
-                taComment(pick.id).catch(() => { });
-            }
+            const cand = moments.filter(needsReply).slice(0, 8);
+            if (!cand.length) return;
+            const pick = cand[Math.floor(Math.random() * cand.length)];
+            const last = lastComment(pick);
+            const lastSid = last ? (last.author === 'ta' ? (last.sid || '') : 'me') : '';
+            const speakers = pool.filter(p => p.id !== lastSid);
+            if (!speakers.length) return;
+            const c = speakers[Math.floor(Math.random() * speakers.length)];
+            taComment(pick.id, c).catch(() => { });
         }
     }
 
@@ -487,7 +571,15 @@
     async function open() {
         buildSheet();
         bindOnce();
+        /* 先把所有梦角的名字和头像拿回来，列表里才认得出是谁发的 */
+        try { if (window.CxShared) await CxShared.peers(); } catch (e) { }
         await load();
+        const taBtn = document.querySelector('#mm-identity [data-author="ta"]');
+        if (taBtn) {
+            let who = 'TA';
+            try { who = CxShared.currentName(); } catch (e) { }
+            taBtn.textContent = '以 ' + who + ' 的身份';
+        }
         renderList();
         loadAvatars();
         renderThumbs();
@@ -507,9 +599,8 @@
 
     window.openMoments = open;
     window.closeMoments = close;
-    // 会话切换时重置缓存，避免把上一个角色的动态带过来
+    // 朋友圈是公共的：切会话时不丢内容，只把草稿和身份收回来，重新读一遍再画
     window.reloadMomentsForSession = function () {
-        moments = [];
         draftImages = [];
         loaded = false;
         draftAuthor = 'me';
@@ -521,7 +612,7 @@
                 renderList();
                 renderThumbs();
                 refreshSendState();
-            });
+            }).catch(() => { });
         }
     };
     window.MomentsFeature = {

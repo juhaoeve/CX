@@ -31,6 +31,8 @@
     let cardPage = 0;                // 字卡翻到第几页
     let resetMode = false;           // 正在推荐一个新密码
     let curNote = '';                // 正在看的备忘录
+    let pendingFocus = '';           // 从主聊天点进来时要定位的那条失败字卡
+    let failCursor = 0;              // 「没发出去」跳转条翻到第几条
 
     /* ---------- 存取 ---------- */
     /* 会话没就绪时不给键：宁可这次不写，也不能写到兜底键上去，
@@ -332,6 +334,44 @@
         }
     }
 
+    /* ---------- 「没发出去」找那条 ---------- */
+    function failedRows() {
+        if (!screen) return [];
+        return Array.prototype.slice.call(screen.querySelectorAll('#hp-msgs .hp-row.is-failed'));
+    }
+
+    /* 主聊天里点那条淡提示，或者点聊天右上角的「没发出去」，都走这里 */
+    function jumpFail(id) {
+        const rows = failedRows();
+        if (!rows.length) return false;
+        let row = null;
+        if (id) {
+            row = rows.filter(r => {
+                const i = r.querySelector('[data-fail]');
+                return i && i.getAttribute('data-fail') === String(id);
+            })[0] || null;
+        }
+        if (!row) {
+            row = rows[Math.min(failCursor, rows.length - 1)] || rows[rows.length - 1];
+            failCursor = (rows.indexOf(row) + 1) % rows.length;
+        }
+        rows.forEach(r => r.classList.remove('is-flash'));
+        try { row.scrollIntoView({ block: 'center' }); } catch (e) { }
+        row.classList.add('is-flash');
+        setTimeout(() => { try { row.classList.remove('is-flash'); } catch (e) { } }, 1900);
+        return true;
+    }
+
+    function renderFailJump() {
+        if (!screen) return;
+        const chip = screen.querySelector('#hp-fail-jump');
+        if (!chip) return;
+        const n = (S && S.failed ? S.failed.length : 0);
+        chip.classList.toggle('is-on', n > 0);
+        const num = chip.querySelector('b');
+        if (num) num.textContent = String(n);
+    }
+
     function renderChat(keepScroll) {
         if (!screen) return;
         const box = screen.querySelector('#hp-msgs');
@@ -374,6 +414,8 @@
         });
 
         box.innerHTML = html || '<div class="hp-empty">还没聊过。<br>挑一张字卡，让他先说一句。</div>';
+        failCursor = 0;
+        renderFailJump();
         if (!keepScroll) {
             const toBottom = () => {
                 if (!box.isConnected) return;
@@ -690,7 +732,21 @@
         try { store.setItem(albumKey(), { manual: albumManual, pick: albumPick }); } catch (e) { }
     }
 
-    /* 每张聊天照片只掷一次骰子：他可能收，也可能随手划过去 */
+    /* 表情包不是照片：他相册只收真正的图 */
+    function isStickerMsg(m) {
+        if (!m || !m.image) return false;
+        if (m.sticker || m.isSticker || m.stickerOnly) return true;
+        var src = m.image;
+        try {
+            if (typeof stickerLibrary !== 'undefined' && Array.isArray(stickerLibrary) && stickerLibrary.indexOf(src) >= 0) return true;
+        } catch (e) { }
+        try {
+            if (typeof myStickerLibrary !== 'undefined' && Array.isArray(myStickerLibrary) && myStickerLibrary.indexOf(src) >= 0) return true;
+        } catch (e) { }
+        return false;
+    }
+
+    /* 每张聊天照片只掷一次骰子：他可能收，也可能随手划过去（表情包不参与） */
     function syncAlbumPicks() {
         if (!albumLoaded) return;
         const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
@@ -698,6 +754,7 @@
         list.forEach((m) => {
             if (!m || m.recalled || !m.image) return;
             if (m.sender !== 'user') return;
+            if (isStickerMsg(m)) return;
             const id = 'm' + String(m.id);
             if (albumPick[id] === undefined) {
                 albumPick[id] = Math.random() < p('hpAlbum', ALBUM_PICK_CHANCE) ? 1 : 0;
@@ -707,7 +764,7 @@
         if (changed) saveAlbum();
     }
 
-    /* 他相册里的照片 = 他从聊天里收下的 + 我自己加进去的 */
+    /* 他相册里的照片 = 他从聊天里收下的 + 我自己加进去的（表情包一律不算照片） */
     function albumPhotos() {
         syncAlbumPicks();
         const out = [];
@@ -715,6 +772,7 @@
         list.forEach((m) => {
             if (!m || m.recalled || !m.image) return;
             if (m.sender !== 'user') return;
+            if (isStickerMsg(m)) return;
             const id = 'm' + String(m.id);
             if (albumPick[id] !== 1) return;
             out.push({
@@ -1002,10 +1060,18 @@
             if (ok) {
                 unlocked = true;
                 buf = '';
+                const focusId = pendingFocus;
+                pendingFocus = '';
                 if (msg) { msg.textContent = '开了'; msg.className = 'hp-lock-msg is-ok'; }
                 setTimeout(() => {
                     if (msg) { msg.textContent = ''; msg.className = 'hp-lock-msg'; }
-                    showView('home');
+                    /* 从主聊天点进来的：开锁后直接去聊天里那条 */
+                    if (focusId) {
+                        showView('chat');
+                        setTimeout(() => jumpFail(focusId), 200);
+                    } else {
+                        showView('home');
+                    }
                 }, 340);
             } else {
                 if (msg) { msg.textContent = '密码不对'; msg.className = 'hp-lock-msg is-bad'; }
@@ -1110,7 +1176,7 @@
     }
 
     const AGREE_LINES = ['行，你看吧。', '密码我写在纸上了，自己按。', '看吧，别翻我备忘录。'];
-    const REFUSE_LINES = ['等会儿，我先删点东西。', '手机没什么好看的。', '不给看。'];
+    const REFUSE_LINES = ['手机没什么好看的。', '不给看。'];
 
     function askWatch() {
         const now = Date.now();
@@ -1285,6 +1351,9 @@
                             <button class="hp-close" data-close="1" title="放下手机"><i class="fas fa-xmark"></i></button>
                         </div>
                         <div class="hp-msgs" id="hp-msgs"></div>
+                        <button class="hp-fail-jump" id="hp-fail-jump" title="去看看是哪几句没发出去">
+                            <i class="fas fa-circle-exclamation"></i><span>没发出去 <b>0</b></span>
+                        </button>
                         <div class="hp-drawer">
                             <div class="hp-drawer-head">从字卡里挑一句<em>「!」是没发出去</em></div>
                             <div class="hp-cards" id="hp-cards"></div>
@@ -1425,6 +1494,8 @@
 
             const bad = e.target.closest('.hp-fail');
             if (bad) { dropFailed(bad.dataset.fail); return; }
+
+            if (e.target.closest('#hp-fail-jump')) { jumpFail(''); return; }
 
             const go = e.target.closest('[data-go]');
             if (go) {
@@ -1619,12 +1690,28 @@
         /* 主聊天里他「没发出去」的那句，落在他的手机 → 聊天里 */
         pushFailed: function (text) {
             const t = String(text || '').trim();
-            if (!t) return;
+            if (!t) return '';
             load();
-            S.failed = S.failed || [];
-            S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
+            const rec = { id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() };
+            S.failed.push(rec);
             save();
             if (screen && !screen.classList.contains('hp-hidden')) renderChat();
+            return rec.id;
+        },
+        /* 主聊天里点那条淡提示：去他手机聊天里定位到这一条 */
+        openFocus: function (id) {
+            const want = String(id || '');
+            pendingFocus = want;
+            /* 手机正开着（已经开过锁）：直接翻到聊天里那一条 */
+            if (screen && !screen.classList.contains('hp-hidden') && unlocked) {
+                showView('chat');
+                const go = pendingFocus;
+                pendingFocus = '';
+                setTimeout(() => jumpFail(go), 220);
+                return;
+            }
+            /* 锁着就照常开手机，按完密码自动进聊天定位 */
+            open();
         },
         /* 他从相册里随手抽一张（主聊天里「发张照片」用）；avoid 传上一张的 src，免得连着发同一张 */
         randomPhoto: function (avoid) {

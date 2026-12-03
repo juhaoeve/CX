@@ -100,6 +100,10 @@
 
     function storeKey() {
         try {
+            /* 农场是所有梦角共用的，不再按会话隔离 */
+            if (window.CxShared) return CxShared.adopt(KEY_NAME);
+        } catch (e) { }
+        try {
             if (typeof getStorageKey === 'function') return getStorageKey(KEY_NAME);
         } catch (e) { }
         return null;
@@ -108,6 +112,21 @@
     function partnerName() {
         try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
         catch (e) { return '对方'; }
+    }
+
+    /* 农场共用：这次动手的是聊天列表里的谁 */
+    let actingName = '';
+    function who() { return actingName || partnerName(); }
+    function pickHelper() {
+        actingName = '';
+        try {
+            if (window.CxShared) {
+                const list = CxShared.snapshot();
+                const pool = list.length ? list : [];
+                if (pool.length) actingName = (pool[Math.floor(Math.random() * pool.length)] || {}).name || '';
+            }
+        } catch (e) { }
+        return who();
     }
 
     function notify(text) {
@@ -453,6 +472,7 @@
     }
 
     function taCareOne(silent) {
+        pickHelper();
         const list = needyCells();
         if (list.length) {
             const target = list[0];
@@ -462,7 +482,7 @@
             if (target.kind === 'bug') { killBug(p); act = '捉掉了' + c.name + '上的虫'; }
             else if (target.kind === 'water') { water(p); act = '给' + c.name + '浇了水'; }
             else { fertilize(p); act = '给' + c.name + '施了肥'; }
-            const line = `「${partnerName()}」${act}`;
+            const line = `「${who()}」${act}`;
             addLog(line); save();
             if (!silent) sysText(line);
             return true;
@@ -475,7 +495,7 @@
             careFish(it.f, it.kind);
             const meta = FISH[it.f.kind];
             const act = it.kind === 'bait' ? `去 ${it.pi + 1} 号塘撒了一勺饵，${meta.name}游过来了` : `给 ${it.pi + 1} 号塘换了水`;
-            const line = `「${partnerName()}」${act}`;
+            const line = `「${who()}」${act}`;
             addLog(line); save();
             if (!silent) sysText(line);
             return true;
@@ -488,7 +508,7 @@
             careAnimal(it.a, it.kind);
             const meta = ANIMALS[it.a.kind];
             const act = it.kind === 'water' ? `给${meta.name}添了水` : `给${meta.name}刷了刷毛`;
-            const line = `「${partnerName()}」${act}`;
+            const line = `「${who()}」${act}`;
             addLog(line); save();
             if (!silent) sysText(line);
             return true;
@@ -498,7 +518,7 @@
         const hungry = hungryAnimals();
         if (hungry.length && S.feed > 0 && Math.random() < 0.5) {
             feedAnimal(hungry[0]);
-            const line = `「${partnerName()}」去牧场添了一槽饲料`;
+            const line = `「${who()}」去牧场添了一槽饲料`;
             addLog(line); save();
             if (!silent) sysText(line);
             return true;
@@ -522,36 +542,39 @@
     }
 
     function taCatchFish(silent) {
+        pickHelper();
         const list = readyFishList();
         if (!list.length) return false;
         const it = list[Math.floor(Math.random() * list.length)];
         const meta = catchFish(it.f);
         if (!meta) return false;
-        const line = `「${partnerName()}」把 ${it.pi + 1} 号塘的${meta.name}捞上来了（+1 ${meta.name}）`;
+        const line = `「${who()}」把 ${it.pi + 1} 号塘的${meta.name}捞上来了（+1 ${meta.name}）`;
         addLog(line); save();
         if (!silent) { sysText(line); notify(line); }
         return true;
     }
 
     function taCollectPet(silent) {
+        pickHelper();
         const list = readyPetList();
         if (!list.length) return false;
         const it = list[Math.floor(Math.random() * list.length)];
         const r = collectAnimal(it);
         if (!r) return false;
-        const line = `「${partnerName()}」收了${r.meta.name}的${r.meta.product}（+${r.qty} ${r.meta.product}）`;
+        const line = `「${who()}」收了${r.meta.name}的${r.meta.product}（+${r.qty} ${r.meta.product}）`;
         addLog(line); save();
         if (!silent) { sysText(line); notify(line); }
         return true;
     }
 
     function taHarvestOne(silent) {
+        pickHelper();
         const list = readyCells();
         if (!list.length) return false;
         const pick = list[Math.floor(Math.random() * list.length)];
         const r = harvest(pick.p);
         if (!r) return false;
-        const line = `「${partnerName()}」帮你收了 ${r.qty} 个${r.crop.name}`;
+        const line = `「${who()}」帮你收了 ${r.qty} 个${r.crop.name}`;
         addLog(line); save();
         if (!silent) { sysText(line); notify(line); }
         return true;
@@ -607,6 +630,7 @@
         if (Date.now() - Number(S.askAt || 0) < CFG.askCooldown) return false;
         if (!screen || screen.classList.contains('fm-hidden')) return false;
         if (Math.random() > CFG.taAskChance) return false;
+        pickHelper();
 
         const opts = [];
         if (emptyCellSpots().length) opts.push('plant');
@@ -618,13 +642,18 @@
         if (type === 'plant') {
             const seeds = mySeeds();
             const seed = seeds.length ? seeds[Math.floor(Math.random() * seeds.length)] : 'potato';
-            S.ask = { type: 'plant', seed: seed, buy: !seeds.length, at: Date.now() };
+            S.ask = { type: 'plant', seed: seed, buy: !seeds.length, at: Date.now(), who: who() };
         } else {
-            S.ask = { type: 'fish', fish: fishKind, at: Date.now() };
+            S.ask = { type: 'fish', fish: fishKind, at: Date.now(), who: who() };
         }
         S.askAt = Date.now();
         save();
         return true;
+    }
+
+    function askWho() {
+        const a = S.ask;
+        return (a && a.who) || partnerName();
     }
 
     function askText() {
@@ -645,6 +674,7 @@
         load();
         const a = S.ask;
         if (!a) return;
+        actingName = a.who || '';
         S.ask = null;
         S.askAt = Date.now();
 
@@ -662,7 +692,7 @@
             }
             const cur = spots.filter(s => s.bi === blockIdx)[0] || spots[0];
             plant(cur.p, a.seed, Date.now());
-            const line = `「${partnerName()}」帮你种下了${c.name}`;
+            const line = `「${who()}」帮你种下了${c.name}`;
             addLog(line); save(); sysText(line); notify(line);
         } else {
             const meta = FISH[a.fish] || FISH.crucian;
@@ -671,7 +701,7 @@
             const cur = spots.filter(s => s.pi === pondIdx)[0] || spots[0];
             S.coins -= meta.price;
             Object.assign(cur.f, { kind: a.fish, at: Date.now(), readyAt: Date.now() + meta.min * 60 * 1000 });
-            const line = `「${partnerName()}」帮你在 ${cur.pi + 1} 号塘放了一条${meta.name}苗`;
+            const line = `「${who()}」帮你在 ${cur.pi + 1} 号塘放了一条${meta.name}苗`;
             addLog(line); save(); sysText(line); notify(line);
         }
         render();
@@ -680,10 +710,11 @@
     function declineAsk() {
         load();
         if (!S.ask) return;
+        actingName = S.ask.who || '';
         S.ask = null;
         S.askAt = Date.now();
         S.refused = Number(S.refused || 0) + 1;
-        addLog(`你让「${partnerName()}」先别忙`);
+        addLog(`你让「${who()}」先别忙`);
         save();
         render();
         if (Math.random() < CFG.hisPlantChance) {
@@ -698,6 +729,7 @@
     }
 
     function hePlantCorner() {
+        pickHelper();
         load();
         const idx = hisFreeIndex();
         if (idx < 0) return false;
@@ -705,7 +737,7 @@
         const key = keys[Math.floor(Math.random() * keys.length)];
         plant(S.hisPlots[idx], key, Date.now());
         const c = CROPS[key];
-        const line = `「${partnerName()}」在自己那角种下了${c.name}`;
+        const line = `「${who()}」在自己那角种下了${c.name}`;
         addLog(line);
         save();
         if (screen && !screen.classList.contains('fm-hidden')) sysText(line);
@@ -713,13 +745,14 @@
     }
 
     function heHarvestCorner() {
+        pickHelper();
         const t = Date.now();
         const i = S.hisPlots.findIndex(p => p.crop && isReady(p, t));
         if (i < 0) return false;
         const c = CROPS[S.hisPlots[i].crop];
         const fresh = emptyCell();
         Object.keys(fresh).forEach(k => { S.hisPlots[i][k] = fresh[k]; });
-        addLog(`「${partnerName()}」把角落里的${c.name}收了`);
+        addLog(`「${who()}」把角落里的${c.name}收了`);
         save();
         return true;
     }
@@ -889,6 +922,7 @@
 
     /* ---------- TA 自己在农场买点东西 ---------- */
     function heBuySomething() {
+        pickHelper();
         load();
         const t = Date.now();
         const opts = [];
@@ -904,21 +938,21 @@
 
         if (pick === 'feed') {
             S.feed += 5;
-            line = `「${partnerName()}」自己买了捆饲料放进仓里（5 份）`;
+            line = `「${who()}」自己买了捆饲料放进仓里（5 份）`;
         } else if (pick === 'fish') {
             const spots = emptyFishSpots();
             const cur = spots[Math.floor(Math.random() * spots.length)];
             const kinds = Object.keys(FISH).sort((a, b) => FISH[a].price - FISH[b].price);
             const kind = kinds[0];
             Object.assign(cur.f, { kind: kind, at: t, readyAt: t + FISH[kind].min * 60 * 1000, bait: 0, water: 0 });
-            line = `「${partnerName()}」自己掏钱买了一条${FISH[kind].name}苗，放进 ${cur.pi + 1} 号塘`;
+            line = `「${who()}」自己掏钱买了一条${FISH[kind].name}苗，放进 ${cur.pi + 1} 号塘`;
         } else if (pick === 'seed') {
             const spots = emptyCellSpots();
             const cur = spots[Math.floor(Math.random() * spots.length)];
             const keys = Object.keys(CROPS);
             const key = keys[Math.floor(Math.random() * keys.length)];
             plant(cur.p, key, t);
-            line = `「${partnerName()}」自己买了包${CROPS[key].name}种子，在空地上种下了`;
+            line = `「${who()}」自己买了包${CROPS[key].name}种子，在空地上种下了`;
         } else {
             const barn = S.barns[freeBarn];
             const si = barn.slots.findIndex((a) => !a.kind);
@@ -936,7 +970,7 @@
                 water: 0,
                 brush: 0
             });
-            line = `「${partnerName()}」往${freeBarn === 0 ? '禽舍' : '畜舍'}里牵进来一只${meta.name}`;
+            line = `「${who()}」往${freeBarn === 0 ? '禽舍' : '畜舍'}里牵进来一只${meta.name}`;
         }
 
         addLog(line);
@@ -987,6 +1021,7 @@
     }
 
     function askMoney() {
+        pickHelper();
         load();
         const now = Date.now();
         if (now - Number(S.moneyAskAt || 0) < MONEY_COOLDOWN) { notify('刚问过他，缓一会儿再问'); return; }
@@ -994,7 +1029,7 @@
         const broke = S.coins < 200;
         const give = (typeof window.prob === 'function' ? window.prob(broke ? 'farmGivePoor' : 'farmGive', broke ? 0.22 : 0.5) : (broke ? 0.22 : 0.5));
         if (Math.random() > give) {
-            addLog(`「${partnerName()}」说自己也快见底了，没给`);
+            addLog(`「${who()}」说自己也快见底了，没给`);
             save();
             notify('他说手头也紧');
             openCoinSheet();
@@ -1003,10 +1038,10 @@
         }
         const amount = 80 + Math.round(Math.random() * 220) + (broke ? 120 : 0);
         S.coins = Number(S.coins || 0) + amount;
-        addLog(`「${partnerName()}」往农场账户里转了 ${amount} 币`);
+        addLog(`「${who()}」往农场账户里转了 ${amount} 币`);
         save();
         notify(`他给了 ${amount} 币`);
-        sysText(`「${partnerName()}」往农场账户里转了 ${amount} 币`);
+        sysText(`「${who()}」往农场账户里转了 ${amount} 币`);
         openCoinSheet();
         render();
     }
@@ -1457,7 +1492,7 @@ ${shapes[kind] || ''}
         box.style.display = 'flex';
         setHTML(box, `
             <div class="fm-ask-face"><i class="fas fa-hand-holding-droplet"></i></div>
-            <div class="fm-ask-body"><b>${partnerName()}</b><span>${askText()}</span></div>
+            <div class="fm-ask-body"><b>${askWho()}</b><span>${askText()}</span></div>
             <div class="fm-ask-btns">
                 <button id="fm-ask-no">不用</button>
                 <button id="fm-ask-yes">让他来</button>
@@ -2137,6 +2172,8 @@ ${shapes[kind] || ''}
 
     function boot() {
         /* 不在启动时读盘：那时 SESSION_ID 还没就绪，读到空档随后会把真存档覆盖掉 */
+        /* 先把聊天列表里的角色名录取回来，帮忙的人就从里面挑 */
+        try { if (window.CxShared) window.CxShared.peers(); } catch (e) { }
         /* 只留一个心跳：他那边真动了才重绘，没动就不碰 DOM，不然整块场景老是闪 */
         setInterval(() => {
             if (document.visibilityState === 'hidden') return;

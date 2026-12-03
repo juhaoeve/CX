@@ -537,3 +537,162 @@ async function importAllData(file) {
         showNotification('导入失败：' + msg, 'error', 5000);
     }
 }
+/* ============================================================
+   CxShared —— 多梦角共享层
+   共享存储键（农场 / 朋友圈 / 信箱 / 邮箱 不再按会话隔离）
+   以及聊天列表里所有角色的名录（名字 + 头像）
+   ============================================================ */
+window.CxShared = (function () {
+    const P = function () { return window.APP_PREFIX || 'CHAT_APP_V3_'; };
+    let cache = [];
+    let cachedAt = 0;
+    let loading = null;
+
+    function sid() {
+        try { if (typeof SESSION_ID !== 'undefined' && SESSION_ID) return SESSION_ID; } catch (e) { }
+        return '';
+    }
+
+    function key(name) { return P() + 'SHARED_' + name; }
+
+    function myName() {
+        try { return (typeof settings !== 'undefined' && settings.myName) || '我'; } catch (e) { return '我'; }
+    }
+
+    function currentName() {
+        try { return (typeof settings !== 'undefined' && settings.partnerName) || '梦角'; } catch (e) { return '梦角'; }
+    }
+
+    function myAvatar() {
+        try { return (typeof settings !== 'undefined' && settings.myAvatar) || ''; } catch (e) { return ''; }
+    }
+
+    function currentAvatar() {
+        try { return (typeof settings !== 'undefined' && settings.partnerAvatar) || ''; } catch (e) { return ''; }
+    }
+
+    /* 旧版按会话存的键，第一次拿到共享键时顺手迁一份（源数据保留，不删） */
+    function adopt(name) {
+        const dst = key(name);
+        try {
+            if (localStorage.getItem(dst)) return dst;
+            const tail = '_' + name;
+            let best = null;
+            let bestLen = -1;
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i) || '';
+                if (k === dst || k.indexOf(P()) !== 0) continue;
+                if (k.slice(-tail.length) !== tail) continue;
+                const v = localStorage.getItem(k);
+                if (v && v.length > bestLen) { best = v; bestLen = v.length; }
+            }
+            if (best) localStorage.setItem(dst, best);
+        } catch (e) { }
+        return dst;
+    }
+
+    /* localforage 版的迁移 */
+    async function adoptLA(name) {
+        const dst = key(name);
+        try {
+            const cur = await localforage.getItem(dst);
+            if (cur) return dst;
+            const list = (await localforage.getItem(P() + 'sessionList')) || [];
+            let best = null;
+            let bestLen = -1;
+            for (let i = 0; i < list.length; i++) {
+                const s = list[i];
+                if (!s || !s.id) continue;
+                const v = await localforage.getItem(P() + s.id + '_' + name);
+                if (!v) continue;
+                let len = 0;
+                try { len = JSON.stringify(v).length; } catch (e) { len = 1; }
+                if (len > bestLen) { best = v; bestLen = len; }
+            }
+            if (best) await localforage.setItem(dst, best);
+        } catch (e) { }
+        return dst;
+    }
+
+    async function refresh() {
+        loading = (async function () {
+            const out = [];
+            try {
+                const list = (await localforage.getItem(P() + 'sessionList')) || [];
+                for (let i = 0; i < list.length; i++) {
+                    const s = list[i];
+                    if (!s || !s.id) continue;
+                    let name = s.name || '梦角';
+                    let avatar = '';
+                    try {
+                        const st = await localforage.getItem(P() + s.id + '_chatSettings');
+                        if (st && st.partnerName) name = st.partnerName;
+                        avatar = (await localforage.getItem(P() + s.id + '_partnerAvatar')) || '';
+                    } catch (e) { }
+                    out.push({ id: s.id, name: name, avatar: avatar, mine: s.id === sid() });
+                }
+            } catch (e) { }
+            if (!out.length) {
+                out.push({ id: sid(), name: currentName(), avatar: currentAvatar(), mine: true });
+            }
+            cache = out;
+            cachedAt = Date.now();
+            return cache;
+        })();
+        return loading;
+    }
+
+    async function peers(force) {
+        if (!force && cache.length && Date.now() - cachedAt < 20000) return cache;
+        return refresh();
+    }
+
+    function snapshot() { return cache.slice(); }
+
+    function others() {
+        const me = sid();
+        return cache.filter(function (p) { return p.id !== me; });
+    }
+
+    function byId(id) {
+        for (let i = 0; i < cache.length; i++) if (cache[i].id === id) return cache[i];
+        return null;
+    }
+
+    function nameOfSid(id) {
+        const p = byId(id);
+        return p ? p.name : '';
+    }
+
+    function avatarOfSid(id) {
+        const p = byId(id);
+        if (p) return p.avatar || '';
+        try {
+            if (id === sid()) return currentAvatar();
+        } catch (e) { }
+        return '';
+    }
+
+    function pickOther(excludeIds) {
+        const ex = excludeIds || [];
+        const pool = others().filter(function (p) { return ex.indexOf(p.id) < 0; });
+        if (!pool.length) return null;
+        return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    /* 当前角色（settings 里的那个）在名录里的样子 */
+    function current() {
+        const me = sid();
+        const p = byId(me);
+        if (p) return p;
+        return { id: me, name: currentName(), avatar: currentAvatar(), mine: true };
+    }
+
+    return {
+        key: key, adopt: adopt, adoptLA: adoptLA,
+        peers: peers, refresh: refresh, snapshot: snapshot,
+        others: others, byId: byId, nameOfSid: nameOfSid, avatarOfSid: avatarOfSid,
+        pickOther: pickOther, current: current,
+        myName: myName, currentName: currentName, myAvatar: myAvatar, currentAvatar: currentAvatar, sid: sid
+    };
+})();

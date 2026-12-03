@@ -46,6 +46,8 @@
     let openMailId = null;
 
     function storeKey() {
+        /* 邮箱是共用的：切换梦角不再清空、不再重新生一套 */
+        try { if (window.CxShared) return CxShared.adopt('mailbox'); } catch (e) { }
         try { return getStorageKey('mailbox'); } catch (e) { return 'mailbox'; }
     }
 
@@ -90,6 +92,7 @@
             const o = raw ? JSON.parse(raw) : null;
             if (o && Array.isArray(o.boxes) && Array.isArray(o.mails) && o.boxes.length) {
                 S = o;
+                syncPeerBoxNames();
                 return S;
             }
         } catch (e) { }
@@ -110,6 +113,27 @@
             if (b.id === 'me') { b.name = '我的邮箱'; if (!b.addr || b.addr.indexOf('@') < 0) b.addr = 'me@chuanxun.mail'; }
             if (b.id === 'ta1') { b.name = partnerName() + '的邮箱'; }
         });
+    }
+
+    /* 共用邮箱里的两个 TA 盒子，名字跟着聊天列表里的角色走 */
+    function syncPeerBoxNames() {
+        try {
+            if (!window.CxShared) return;
+            window.CxShared.peers().then(function (list) {
+                const others = (list || []).filter(function (p) { return !p.mine; });
+                const boxes = (S.boxes || []).filter(function (b) { return b.owner === 'ta'; });
+                let hit = false;
+                boxes.forEach(function (b, i) {
+                    const p = others[i];
+                    const name = p && p.name ? p.name + '的邮箱' : '';
+                    if (name && b.name !== name) { b.name = name; hit = true; }
+                });
+                if (hit) {
+                    save();
+                    if (screen && !screen.classList.contains('mb-hidden')) render();
+                }
+            }).catch(function () { });
+        } catch (e) { }
     }
 
     function boxOf(id) {
@@ -216,7 +240,9 @@
     function taSend(silent) {
         load();
         const box = S.boxes.find(b => b.id === 'me') || S.boxes[0];
-        const ta = taBox() || { name: partnerName(), addr: 'ta@chuanxun.mail' };
+        /* 共用邮箱：这一封可能是列表里任何一个梦角寄来的 */
+        const taList = (S.boxes || []).filter(b => b.owner === 'ta');
+        const ta = (taList.length ? taList[Math.floor(Math.random() * taList.length)] : null) || taBox() || { name: partnerName(), addr: 'ta@chuanxun.mail' };
         const m = addMail({
             boxId: box.id,
             fromName: ta.name.replace(/的邮箱$/, '') || partnerName(),
@@ -364,7 +390,9 @@
             if (lpFired) { lpFired = false; return; }   // 长按弹删除时不要顺带切换
             activeBox = chip.dataset.box;
             view = 'list';
+            openMailId = null;
             render();
+            requestAnimationFrame(() => setBodyScroll(0));
         });
 
         /* 长按邮箱角色 = 删掉这个邮箱 */
@@ -405,6 +433,7 @@
         screen.querySelector('#mb-comp').addEventListener('click', (e) => {
             if (e.target.id === 'mb-comp') closeComp();
         });
+        screen.querySelector('#mb-comp-body').addEventListener('input', growComp);
         return screen;
     }
 
@@ -455,21 +484,38 @@
                 </button>`).join('') : '<div class="mb-empty">这个邮箱还没有邮件</div>'}`;
     }
 
+    /* 列表原来滚到哪，回来还回哪；换到详情一律从头看 */
+    let listScroll = 0;
+    function bodyEl() { return screen ? screen.querySelector('.mb-body') : null; }
+    function setBodyScroll(top) {
+        const b = bodyEl();
+        if (b) b.scrollTop = Math.max(0, Number(top) || 0);
+    }
+
     function openMail(id) {
         load();
         const m = S.mails.find(x => x.id === id);
         if (!m) return;
+        const b = bodyEl();
+        if (b && view === 'list') listScroll = b.scrollTop || 0;
         m.unread = false;
         openMailId = id;
         view = 'detail';
         save();
         render();
+        /* 详情从第一行开始看：不然沿用列表的滚动位置，正文上半截会被顶出屏幕 */
+        const reset = () => setBodyScroll(0);
+        requestAnimationFrame(reset);
+        setTimeout(reset, 60);
     }
 
     function backToList() {
         view = 'list';
         openMailId = null;
         render();
+        const back = () => setBodyScroll(listScroll);
+        requestAnimationFrame(back);
+        setTimeout(back, 80);
     }
 
     /* 正文逐行渲染：系统自带的模板句浅一点，字卡里的句子是正常深色 */
@@ -558,6 +604,7 @@
 
     /* ---------- 待回信：写进本地，刷新、退出再进来也能收到 ---------- */
     function pendKey() {
+        try { if (window.CxShared) return CxShared.adopt('mailPending'); } catch (e) { }
         try { return getStorageKey('mailPending'); } catch (e) { return 'mailPending'; }
     }
 
@@ -715,6 +762,15 @@
             </button>`).join('') || '<div class="mb-comp-none">还没有对方的邮箱</div>';
     }
 
+    /* 正文框跟着字长高：写长邮件不用在五行的小框里挤（到屏幕四成高就不再长，改成框内滚） */
+    function growComp() {
+        const ta = screen && screen.querySelector('#mb-comp-body');
+        if (!ta) return;
+        ta.style.height = 'auto';
+        const cap = Math.max(120, Math.round((window.innerHeight || 640) * 0.38));
+        ta.style.height = Math.min(ta.scrollHeight + 2, cap) + 'px';
+    }
+
     function openComp() {
         load();
         build();
@@ -722,7 +778,8 @@
         const s = screen.querySelector('#mb-comp-subject');
         const b = screen.querySelector('#mb-comp-body');
         if (s) s.value = '';
-        if (b) b.value = '';
+        if (b) { b.value = ''; b.style.height = ''; }
+        growComp();
         screen.querySelector('#mb-comp').classList.remove('mb-hidden');
         setTimeout(() => { try { if (b) b.focus(); } catch (e) { } }, 150);
     }

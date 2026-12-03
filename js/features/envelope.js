@@ -4,8 +4,16 @@ let editingEnvId = null;
 let editingEnvSection = null; 
 let replyToId = null;   // 正在回的那封来信 id
 
+/* 信箱是所有梦角共用的：一份存档，谁写的信都进这里 */
+function envKey() {
+    try { if (window.CxShared) return CxShared.key('envelopeData'); } catch (e) { }
+    return getStorageKey('envelopeData');
+}
+
 async function loadEnvelopeData() {
-    const saved = await localforage.getItem(getStorageKey('envelopeData'));
+    let key = envKey();
+    try { if (window.CxShared) key = await CxShared.adoptLA('envelopeData'); } catch (e) { }
+    const saved = await localforage.getItem(key);
     if (saved) envelopeData = saved;
     const oldPending = await localforage.getItem(getStorageKey('pending_envelope'));
     if (oldPending && envelopeData.outbox.length === 0) {
@@ -22,7 +30,7 @@ async function loadEnvelopeData() {
 }
 
 function saveEnvelopeData() {
-    localforage.setItem(getStorageKey('envelopeData'), envelopeData);
+    localforage.setItem(envKey(), envelopeData);
 }
 
 async function checkEnvelopeStatus() {
@@ -234,7 +242,7 @@ function renderInboxList() {
             <div class="env-letter-header">
                 <div class="env-letter-header-from">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg>
-                    ${letter.fromTa ? '来信' : '收到'} · ${date}
+                    ${letter.fromTa ? (letter.fromName ? `「${letter.fromName}」的来信` : `来信`) : `收到`} · ${date}
                     ${isNew ? '<span style="background:rgba(255,255,255,0.3);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">新</span>' : ''}
                     ${letter.replied ? '<span style="background:rgba(255,255,255,0.22);color:#fff;font-size:9px;padding:1px 5px;border-radius:6px;margin-left:6px;">已回信</span>' : ''}
                 </div>
@@ -266,7 +274,7 @@ window.viewEnvLetter = function(section, id) {
     editingEnvSection = section;
 
     document.getElementById('env-view-title').textContent =
-        section === 'outbox' ? '寄出的信' : (letter.fromTa ? 'TA 写来的信' : '收到的回信');
+        section === 'outbox' ? '寄出的信' : (letter.fromTa ? ((letter.fromName || 'TA') + ' 写来的信') : '收到的回信');
 
     const dateObj = letter.timestamp ? new Date(letter.timestamp) : new Date();
     const y = dateObj.getFullYear();
@@ -472,6 +480,7 @@ async function addIncomingLetter(content, fromName) {
     const letter = {
         id: 'ta_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
         fromTa: true,
+        fromName: String(fromName || '') || 'TA',
         content: String(content || ''),
         receivedTime: Date.now(),
         isNew: true

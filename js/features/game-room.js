@@ -19,6 +19,9 @@
     let view = 'lobby';
     let partner = null;          // { id, name, avatar }
     let pendingGame = null;      // 等待选人的游戏
+    let watchers = [];           // 正在围观的其他梦角
+    let watchTimer = null;
+    let swapAsk = null;          // 待回应的换人请求
 
     const GAMES = {
         gomoku: { name: '五子棋', icon: 'fa-th', desc: '十五路棋盘，先连成五子的人赢' },
@@ -111,6 +114,10 @@
                     <div class="mm-title" id="gm-title">游 戏</div>
                     <button class="mm-close" id="gm-close"><i class="fas fa-times"></i></button>
                 </div>
+
+                <!-- 围观的人 + 换人请求 -->
+                <div class="gm-watch" id="gm-watch" style="display:none;"></div>
+                <div class="gm-swap" id="gm-swap" style="display:none;"></div>
 
                 <!-- 大厅 -->
                 <div class="gm-view" id="gm-view-lobby">
@@ -293,6 +300,36 @@
             const p = JSON.parse(item.dataset.pick);
             startGame(pendingGame, p);
         });
+
+        /* 点围观的人 = 他想上场 */
+        const wb = document.getElementById('gm-watch');
+        if (wb) {
+            wb.addEventListener('click', (e) => {
+                const it = e.target.closest('[data-watch]');
+                if (!it) return;
+                const w = watchers[Number(it.dataset.watch)];
+                if (w) requestSwap(w);
+            });
+        }
+
+        /* 换人请求的回应 */
+        const sb = document.getElementById('gm-swap');
+        if (sb) {
+            sb.addEventListener('click', (e) => {
+                const b = e.target.closest('[data-swap]');
+                if (!b) return;
+                const w = swapAsk && swapAsk.who;
+                sb.style.display = 'none';
+                if (!w) { swapAsk = null; return; }
+                if (b.dataset.swap === 'yes') {
+                    swapAsk = null;
+                    doSwap(w);
+                } else {
+                    swapAsk = null;
+                    chatSay('那我看你们下。', 'ta', w.name);
+                }
+            });
+        }
     }
 
     const VIEWS = ['lobby', 'picker', 'gomoku', 'ttt', 'fly', 'draw', 'snake', 'stack', 'pong'];
@@ -313,6 +350,15 @@
 
         const chat = document.getElementById('gm-chat');
         if (chat) chat.style.display = TALKS_OF[name] ? 'flex' : 'none';
+
+        /* 围观条只在对局里出现 */
+        const wb = document.getElementById('gm-watch');
+        if (wb) {
+            if (TALKS_OF[name] && watchers.length) { wb.style.display = 'flex'; renderWatch(); }
+            else wb.style.display = 'none';
+        }
+        const sb = document.getElementById('gm-swap');
+        if (sb && !TALKS_OF[name]) { sb.style.display = 'none'; swapAsk = null; }
 
         if (name === 'draw') setTimeout(sizeCanvas, 60);
         if (window.Arcade && ['snake', 'stack', 'pong'].indexOf(name) < 0) window.Arcade.stop();
@@ -415,8 +461,13 @@
 
     function startGame(game, p, people) {
         partner = { id: p.id, name: p.name, avatar: p.avatar };
+        swapAsk = null;
+        const sb = document.getElementById('gm-swap');
+        if (sb) sb.style.display = 'none';
         saveLastPartner(partner);
         renderOpponent();
+        /* 没上场的其他梦角会围在旁边看 */
+        loadWatchers((people && people.length) ? people : [p]);
         if (game === 'gomoku') { resetGomoku(); showView('gomoku'); }
         else if (game === 'ttt') { resetTtt(); showView('ttt'); }
         else if (game === 'fly') {
@@ -446,6 +497,129 @@
                 <span class="gm-opp-name">${esc(taName())}</span>
                 <span class="gm-opp-tip">陪你玩</span>`;
         });
+    }
+
+    /* ============================================================
+       围观 & 换人
+       ============================================================ */
+    async function loadWatchers(inGame) {
+        watchers = [];
+        try {
+            const all = await collectPartners();
+            const busy = {};
+            (inGame || []).forEach(x => { if (x && x.id) busy[x.id] = 1; });
+            if (partner && partner.id) busy[partner.id] = 1;
+            const pool = all.filter(x => !busy[x.id]);
+            pool.sort(() => Math.random() - 0.5);
+            /* 来不来是各自掷的：可能一个都不来，也可能来两三个 */
+            const rate = (typeof window.prob === 'function') ? window.prob('gameWatch', 0.45) : 0.45;
+            watchers = pool.filter(() => Math.random() < rate).slice(0, 3);
+        } catch (e) { }
+        renderWatch();
+        startWatchLoop();
+    }
+
+    function renderWatch() {
+        const box = document.getElementById('gm-watch');
+        if (!box) return;
+        if (!TALKS_OF[view] || !watchers.length) {
+            box.innerHTML = '';
+            box.style.display = 'none';
+            return;
+        }
+        box.style.display = 'flex';
+        box.innerHTML = `<span class="gm-watch-label">围观</span>` +
+            watchers.map((w, i) => {
+                const av = w.avatar ? `<img src="${esc(w.avatar)}" alt="">` : `<i class="fas fa-user"></i>`;
+                return `<button class="gm-watch-item" data-watch="${i}" title="让 ${esc(w.name)} 上场">
+                    <span class="gm-watch-av">${av}</span>
+                    <span class="gm-watch-name">${esc(w.name)}</span>
+                </button>`;
+            }).join('');
+    }
+
+    function startWatchLoop() {
+        if (watchTimer) return;
+        watchTimer = setInterval(() => {
+            try { watchTick(); } catch (e) { }
+        }, 22000);
+    }
+
+    const WATCH_LINES = ['我在旁边看着。', '这步走这儿？', '你们快点。', '我先不说话。', '看着挺乐。', '下一局换我。'];
+
+    function watchTick() {
+        if (!sheet || sheet.classList.contains('rs-hidden')) return;
+        if (!TALKS_OF[view]) return;
+        if (!watchers.length) return;
+        /* 围观的人偶尔搭一句 */
+        if (Math.random() < 0.35) {
+            const w = one(watchers);
+            const line = strictCardLine(40) || one(WATCH_LINES);
+            chatSay(line, 'ta', w.name);
+        }
+        /* 偶尔有人想换人 */
+        if (view !== 'fly' && !swapAsk && Math.random() < 0.08) {
+            requestSwap(one(watchers));
+        }
+    }
+
+    /* 换人请求：可能冲我来，也可能冲正在玩的那个梦角去 */
+    function requestSwap(w) {
+        if (!w || swapAsk) return;
+        if (!TALKS_OF[view] || view === 'fly') return;
+        const toMe = Math.random() < 0.55;
+        if (toMe) {
+            swapAsk = { who: w };
+            chatSay('这局让我来？', 'ta', w.name);
+            const box = document.getElementById('gm-swap');
+            if (box) {
+                box.style.display = 'block';
+                box.innerHTML = `<div class="gm-swap-text"><b>${esc(w.name)}</b> 想接手这一局</div>
+                    <div class="gm-swap-btns">
+                        <button class="gm-swap-yes" data-swap="yes">让位</button>
+                        <button class="gm-swap-no" data-swap="no">不让</button>
+                    </div>`;
+            }
+            return;
+        }
+        /* 向正在玩的人提，让他自己决定 */
+        chatSay('换我跟他下一局？', 'ta', w.name);
+        const agree = Math.random() < 0.45;
+        setTimeout(() => {
+            try {
+                if (!TALKS_OF[view]) return;
+                if (agree) doSwap(w);
+                else chatSay('不让，我下完这局。', 'ta', partner ? partner.name : '');
+            } catch (e) { }
+        }, 1200 + Math.random() * 1600);
+    }
+
+    function doSwap(w) {
+        if (!w) return;
+        const old = partner;
+        partner = { id: w.id, name: w.name, avatar: w.avatar || '' };
+        saveLastPartner(partner);
+        watchers = watchers.filter(x => x.id !== w.id);
+        if (old && old.id && !watchers.some(x => x.id === old.id)) watchers.unshift(old);
+        renderOpponent();
+        renderWatch();
+        const sb = document.getElementById('gm-swap');
+        if (sb) sb.style.display = 'none';
+        if (old && old.name) chatSay('行，你来。', 'ta', old.name);
+        chatSay('我接手了。', 'ta', partner.name);
+        /* 街机类是他自己在跑，换人后用新名字重开这一局 */
+        if (window.Arcade && ['snake', 'stack', 'pong'].indexOf(view) >= 0) {
+            try {
+                const root = document.getElementById('arc-' + view + '-root');
+                if (root) {
+                    window.Arcade.play(view, root, {
+                        taName: partner.name,
+                        onTalk: (text) => pushTalk(view === 'snake' ? 'sn' : view === 'stack' ? 'st' : 'pn', text, 'ta')
+                    });
+                }
+            } catch (e) { }
+        }
+        try { showNotification(`「${w.name}」上场了`, 'info', 2200); } catch (e) { }
     }
 
     /* ============================================================
@@ -1868,6 +2042,11 @@
     function close() {
         if (window.Arcade) window.Arcade.stop();
         if (sheet) sheet.classList.add('rs-hidden');
+        swapAsk = null;
+        const sb = document.getElementById('gm-swap');
+        if (sb) sb.style.display = 'none';
+        const wb = document.getElementById('gm-watch');
+        if (wb) { wb.style.display = 'none'; wb.innerHTML = ''; }
     }
 
     window.openGameRoom = open;

@@ -1405,6 +1405,17 @@
         }
         html[data-theme="dark"] .msg-ghost { opacity: .48; }
 
+        /* 点一下能去他手机里看是哪句 */
+        .msg-ghost.can-jump {
+            cursor: pointer;
+            text-decoration: underline;
+            text-decoration-style: dotted;
+            text-underline-offset: 3px;
+            transition: opacity .2s;
+        }
+        .msg-ghost.can-jump:hover { opacity: .92; }
+        .msg-ghost.can-jump:active { opacity: .75; }
+
         .call-event-message {
             display: flex;
             justify-content: center;

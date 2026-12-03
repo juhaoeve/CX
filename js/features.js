@@ -446,7 +446,7 @@ function showEmojiTab() {
         item.innerHTML = `<img src="${src}" style="width:100%; height:100%; object-fit:cover; border-radius:6px;">`;
         item.onclick = () => {
             if (isBatchMode) {
-                batchMessages.push({ id: Date.now() + batchMessages.length, text: '', image: src });
+                batchMessages.push({ id: Date.now() + batchMessages.length, text: '', image: src, sticker: true });
                 updateBatchPreview();
                 showNotification('已添加到批量发送', 'success', 1200);
             } else {
@@ -457,7 +457,8 @@ function showEmojiTab() {
                     timestamp: new Date(),
                     image: src,
                     status: 'sent',
-                    type: 'normal'
+                    type: 'normal',
+                    sticker: true
                 });
                 playSound('send');
                 

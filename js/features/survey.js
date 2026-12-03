@@ -42,12 +42,17 @@
     }
 
     function key() {
-        try { return getStorageKey('surveyLib'); } catch (e) { return 'surveyLib'; }
+        try { return getStorageKey('surveyLib') || null; } catch (e) { return null; }
+    }
+    /* 冷却时间戳跟着问卷库走，库没有键时也别写到奇怪的兜底键上 */
+    function atKey() {
+        var k = key();
+        return k ? k + '_at' : null;
     }
 
     function loadLib() {
         var raw = null;
-        try { raw = localStorage.getItem(key()); } catch (e) { }
+        try { raw = key() ? localStorage.getItem(key()) : null; } catch (e) { }
         if (raw === null) return JSON.parse(JSON.stringify(DEFAULT_LIB));
         var list = null;
         try { list = JSON.parse(raw); } catch (e) { }
@@ -55,8 +60,13 @@
         return list;
     }
 
+    /* 存完立刻回读核对：本地空间满了是写不进去的，别让它静默失败 */
     function saveLib(list) {
-        try { localStorage.setItem(key(), JSON.stringify(list)); } catch (e) { }
+        var k = key();
+        if (!k) return false;
+        var payload = JSON.stringify(list);
+        try { localStorage.setItem(k, payload); } catch (e) { return false; }
+        try { return localStorage.getItem(k) === payload; } catch (e) { return false; }
     }
 
     function partnerName() {
@@ -168,7 +178,7 @@
             if (!b) return;
             if (b.dataset.svd === 'cancel') { closeDelPanel(); return; }
             var all = loadLib().filter(function (x) { return x.id !== id; });
-            saveLib(all);
+            if (!saveLib(all)) { notify('没删掉：本地缓存写不进去，先备份一下再试'); return; }
             closeDelPanel();
             open();
             notify('问卷删掉了');
@@ -206,6 +216,16 @@
             '</div></div>';
         document.body.appendChild(editMask);
 
+        /* 正文框跟着行数长高，写完能看全，不用在小框里滚动 */
+        var ta = editMask.querySelector('#sv-body-in');
+        function growTa() {
+            ta.style.height = 'auto';
+            var cap = Math.round((window.innerHeight || 640) * 0.48);
+            ta.style.height = Math.min(Math.max(ta.scrollHeight + 2, 150), cap) + 'px';
+        }
+        ta.addEventListener('input', growTa);
+        growTa();
+
         editMask.addEventListener('click', function (e) {
             if (e.target === editMask) { closeEditor(); return; }
             var b = e.target.closest('[data-sve]');
@@ -215,8 +235,8 @@
             var title = String(editMask.querySelector('#sv-title-in').value || '').trim() || '未命名问卷';
             var lines = String(editMask.querySelector('#sv-body-in').value || '').split('\n');
             var qs = [];
-            var skipped = 0;
-            lines.forEach(function (line) {
+            var bad = [];
+            lines.forEach(function (line, n) {
                 var raw = String(line).trim();
                 if (!raw) return;
                 var parts = raw.split(/[｜|]/).map(function (s) { return s.trim(); }).filter(Boolean);
@@ -224,11 +244,13 @@
                     var alt = raw.split(/[，,：:]/).map(function (s) { return s.trim(); }).filter(Boolean);
                     if (alt.length >= 2) parts = alt;
                 }
-                if (parts.length < 2) { skipped++; return; }
+                if (parts.length < 2) { bad.push(n + 1); return; }
                 var q = parts.shift();
                 qs.push({ q: q, opts: parts.slice(0, 5) });
             });
             if (!qs.length) { notify('至少写一题：题目｜选项1｜选项2'); return; }
+            /* 有行没解析出来就别存，不然那几题会凭空消失 */
+            if (bad.length) { notify('第 ' + bad.join('、') + ' 行没写选项，补上再保存'); return; }
             var all = loadLib();
             /* 编辑要落在同一个数组里的那一项，否则改完存不进去 */
             var idx = -1;
@@ -237,16 +259,26 @@
                     if (all[i].id === it.id) { idx = i; break; }
                 }
             }
+            var savedId = it ? it.id : 's' + Date.now();
             if (idx >= 0) {
                 all[idx].title = title;
                 all[idx].qs = qs;
             } else {
-                all.push({ id: it ? it.id : 's' + Date.now(), title: title, qs: qs });
+                all.push({ id: savedId, title: title, qs: qs });
             }
-            saveLib(all);
+            if (!saveLib(all)) {
+                notify('没存上：本地缓存写不进去，先备份一下再试');
+                return;
+            }
             closeEditor();
             open();
-            notify(skipped ? '已保存，' + skipped + ' 行没写选项，跳过了' : '问卷已保存');
+            var row = document.querySelector('.sv-list [data-sv-edit="' + savedId + '"]');
+            var item = row && row.closest('.sv-item');
+            if (item) {
+                item.classList.add('is-just');
+                item.scrollIntoView({ block: 'nearest' });
+            }
+            notify('已保存 · ' + qs.length + ' 题');
         });
     }
 
@@ -312,8 +344,8 @@
             }
         };
         addMsg(msg);
-        var s = Number(localStorage.getItem(key() + '_at')) || 0;
-        try { localStorage.setItem(key() + '_at', String(Date.now())); } catch (e) { }
+        var ak = atKey();
+        if (ak) { try { localStorage.setItem(ak, String(Date.now())); } catch (e) { } }
         return msg;
     }
 
@@ -391,7 +423,8 @@
     /* ================= 启动 ================= */
     function boot() {
         setTimeout(function () {
-            var at = Number(localStorage.getItem(key() + '_at')) || 0;
+            var ak = atKey();
+            var at = ak ? (Number(localStorage.getItem(ak)) || 0) : 0;
             if (Date.now() - at < CFG.cooldown) return;
             if (Math.random() < CFG.bootChance) {
                 setTimeout(function () {
@@ -401,7 +434,8 @@
         }, 6000);
 
         setInterval(function () {
-            var at = Number(localStorage.getItem(key() + '_at')) || 0;
+            var ak = atKey();
+            var at = ak ? (Number(localStorage.getItem(ak)) || 0) : 0;
             if (Date.now() - at < CFG.cooldown) return;
             if (Math.random() > CFG.tickChance) return;
             taSend();

@@ -15,7 +15,23 @@
     const TICK_MS = 3 * 60 * 1000;
 
     function key() {
+        /* 信箱共用：所有梦角排队写，用一个冷却 */
+        try { if (window.CxShared) return CxShared.adopt('taLetterMeta'); } catch (e) { }
         try { return getStorageKey('taLetterMeta'); } catch (e) { return 'taLetterMeta'; }
+    }
+
+    /* 这封信是谁写的：从聊天列表里挑一个 */
+    function pickSender() {
+        try {
+            if (window.CxShared) {
+                const list = CxShared.snapshot();
+                if (list.length) {
+                    const p = list[Math.floor(Math.random() * list.length)];
+                    if (p && p.name) return p.name;
+                }
+            }
+        } catch (e) { }
+        return partnerName();
     }
 
     function meta() {
@@ -92,12 +108,13 @@
 
             const mod = window.Envelope;
             if (!mod || typeof mod.addIncoming !== 'function') return false;
-            const ok = await mod.addIncoming(buildLetterBody(), partnerName());
+            const who = pickSender();
+            const ok = await mod.addIncoming(buildLetterBody(), who);
             if (ok) {
                 m.last = Date.now();
                 m.count = Number(m.count || 0) + 1;
                 saveMeta(m);
-                notify('「' + partnerName() + '」给你写了一封信，去信箱看看');
+                notify('「' + who + '」给你写了一封信，去信箱看看');
             }
             return ok;
         } catch (e) {
@@ -108,6 +125,7 @@
     }
 
     function boot() {
+        try { if (window.CxShared) window.CxShared.peers(); } catch (e) { }
         setTimeout(() => { trySend(ROLL_ON_BOOT); }, 5000 + Math.random() * 6000);
         setInterval(() => { trySend(ROLL_TICK); }, TICK_MS);
     }

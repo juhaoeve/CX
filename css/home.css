@@ -7608,6 +7608,9 @@ html[data-theme="dark"] .mm-comment-add { background: rgba(255,255,255,.05); bor
 .sv-ta {
     width: 100%;
     height: 150px;
+    min-height: 150px;
+    max-height: 46vh;
+    overflow-y: auto;
     box-sizing: border-box;
     resize: none;
     border-radius: 12px;
@@ -7621,6 +7624,14 @@ html[data-theme="dark"] .mm-comment-add { background: rgba(255,255,255,.05); bor
     outline: none;
 }
 .sv-row { display: flex; gap: 8px; margin-top: 12px; flex: none; }
+/* 刚保存的那份闪一下，确认真的存进去了 */
+.sv-item.is-just {
+    animation: svJust 1.4s ease;
+}
+@keyframes svJust {
+    0% { background: rgba(var(--accent-color-rgb), 0.2); }
+    100% { background: rgba(var(--accent-color-rgb), 0.05); }
+}
 
 /* 聊天里的问卷卡 */
 .act-survey .sv-qs { display: flex; flex-direction: column; gap: 9px; margin-top: 4px; }
@@ -9816,3 +9827,43 @@ html[data-theme="dark"] .tw-key {
 .pm-lock-acts .pm-lock-plea { margin-top: 0; flex: 1; padding: 5px 0; letter-spacing: .8px; white-space: nowrap; }
 /* 三个选项的字卡：一行放得下，不挤 */
 .act-card-btns:has(> .act-card-btn:nth-child(3)) .act-card-btn { font-size: 11.5px; padding: 7px 2px; white-space: nowrap; }
+
+/* ===== 游戏：围观条 + 换人请求（v1211cl） ===== */
+.gm-watch{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px 8px;border-bottom:1px solid var(--border-color);background:var(--primary-bg);}
+.gm-watch-label{font-size:10.5px;color:var(--text-secondary);opacity:.75;letter-spacing:.06em;flex-shrink:0;}
+.gm-watch-item{display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 3px;border-radius:999px;border:1px solid var(--border-color);background:var(--secondary-bg);cursor:pointer;max-width:118px;}
+.gm-watch-av{width:20px;height:20px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:var(--border-color);color:var(--text-secondary);font-size:9px;flex-shrink:0;}
+.gm-watch-av img{width:100%;height:100%;object-fit:cover;display:block;}
+.gm-watch-name{font-size:11px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.gm-swap{display:none;margin:8px 14px 0;padding:10px 12px;border-radius:14px;background:var(--secondary-bg);border:1px solid var(--border-color);}
+.gm-swap-text{font-size:12.5px;color:var(--text-primary);}
+.gm-swap-text b{font-weight:700;}
+.gm-swap-btns{display:flex;gap:8px;margin-top:9px;}
+.gm-swap-btns button{flex:1;padding:7px 0;border-radius:10px;font-size:12px;cursor:pointer;}
+.gm-swap-yes{border:none;background:var(--accent-color);color:#fff;font-weight:600;}
+.gm-swap-no{border:1px solid var(--border-color);background:transparent;color:var(--text-secondary);}
+
+/* ===== 他的手机 · 聊天：「没发出去」跳转条 + 定位高亮（v1211cm） ===== */
+.hp-fail-jump{
+    position:absolute; top:96px; right:10px; z-index:4;
+    display:none; align-items:center; gap:5px;
+    padding:4px 9px 4px 8px; border-radius:999px;
+    border:1px solid rgba(184,80,63,.26);
+    background:rgba(255,252,246,.94);
+    color:#b8503f; font-size:9.5px; letter-spacing:.04em;
+    box-shadow:0 2px 10px rgba(120,90,60,.10);
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+}
+.hp-fail-jump.is-on{display:inline-flex;}
+.hp-fail-jump i{font-size:9px;opacity:.85;}
+.hp-fail-jump b{font-weight:600;font-size:10px;}
+.hp-fail-jump:active{transform:scale(.96);}
+.hp-row.is-failed .hp-bubble{transition:box-shadow .35s ease,background .35s ease,border-color .35s ease;}
+.hp-row.is-failed.is-flash .hp-bubble{
+    background:rgba(255,243,236,.96);
+    border-color:rgba(184,80,63,.85);
+    box-shadow:0 0 0 3px rgba(184,80,63,.13);
+}
+/* 换到邮件详情时别让浏览器的「滚动锚定」把位置拽回去（v1211cm） */
+#mail-screen .mb-body{overflow-anchor:none;}
+#mail-screen .mb-comp-body{min-height:96px;}

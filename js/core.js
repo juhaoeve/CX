@@ -995,6 +995,17 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         ghostDiv.className = 'msg-ghost';
         ghostDiv.dataset.id = msg.id;
         ghostDiv.textContent = msg.hint || '他打了句什么，又删了';
+        /* 点了直接去他手机里那一条，省得翻记录找「是哪句」 */
+        if (msg.failId) {
+            ghostDiv.classList.add('can-jump');
+            ghostDiv.dataset.fail = msg.failId;
+            ghostDiv.title = '点一下去他的手机里看这条';
+            ghostDiv.addEventListener('click', () => {
+                try {
+                    if (window.HisPhone && window.HisPhone.openFocus) window.HisPhone.openFocus(msg.failId);
+                } catch (e) { }
+            });
+        }
         fragment.appendChild(ghostDiv);
         lastSenderRef.current = 'system';
         return fragment;
@@ -1375,7 +1386,8 @@ const addMessage = (message) => {
         && message.text && !message.hint
         && typeof window.prob === 'function') {
         if (Math.random() < window.prob('chatNoSend', 0.08)) {
-            try { if (window.HisPhone && window.HisPhone.pushFailed) window.HisPhone.pushFailed(message.text); } catch (e) { }
+            let failId = '';
+            try { if (window.HisPhone && window.HisPhone.pushFailed) failId = String(window.HisPhone.pushFailed(message.text) || ''); } catch (e) { }
             addMessage({
                 id: 'g' + Date.now() + Math.random(),
                 sender: 'system',
@@ -1384,6 +1396,7 @@ const addMessage = (message) => {
                 timestamp: new Date(),
                 status: 'read',
                 type: 'ghost',
+                failId: failId,
                 favorited: false,
                 note: null
             });
@@ -1738,7 +1751,7 @@ if (!isBatchMode && type === 'normal') {
             batchMessages.forEach((msg, index) => {
                 setTimeout(() => {
                     addMessage({
-                        id: Date.now() + index, sender: 'user', text: msg.text || '', image: msg.image || null, timestamp: new Date(), status: 'sent', favorited: false, type: 'normal'
+                        id: Date.now() + index, sender: 'user', text: msg.text || '', image: msg.image || null, timestamp: new Date(), status: 'sent', favorited: false, type: 'normal', sticker: !!msg.sticker
                     });
                     playSound('send');
                 }, index * 300);
@@ -1948,7 +1961,8 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                                 status: 'received',
                                 favorited: false,
                                 note: null,
-                                type: 'normal'
+                                type: 'normal',
+                                sticker: true
                             });
                             playSound('message');
                             if (typeof window._sendPartnerNotification === 'function') {
