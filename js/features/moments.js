@@ -96,12 +96,30 @@
         if (o.avatar) return o.avatar;
         const sid = o.sid || '';
         if (sid) {
+            /* 只有「就是他本人」才借当前聊天的头像，别的角色绝不共用同一张 */
+            try { if (sid === CxShared.sid()) return avatarOf('ta'); } catch (e) { }
             try {
                 const av = CxShared.avatarOfSid(sid);
                 if (av) return av;
             } catch (e) { }
         }
-        return avatarOf('ta');
+        return '';
+    }
+
+    /* 没设头像的人：用名字首字 + 固定色，保证一人一个样子，不跟别人混 */
+    function hueOf(seed) {
+        let h = 0;
+        const s = String(seed || '');
+        for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+        return h;
+    }
+
+    function avatarHTML(o) {
+        const av = authorAvatar(o);
+        if (av) return `<img src="${esc(av)}" alt="">`;
+        const nm = authorName(o) || '?';
+        const seed = (o && (o.sid || o.name)) || nm;
+        return `<span class="mm-av-letter" style="background:hsl(${hueOf(seed)} 30% 62%)">${esc(nm.slice(0, 1))}</span>`;
     }
 
     /* 这条动态属于哪个角色（用于「让谁说一句」和 AI 选择说话人） */
@@ -122,6 +140,21 @@
     function lastComment(m) {
         const cs = (m && Array.isArray(m.comments)) ? m.comments : [];
         return cs.length ? cs[cs.length - 1] : null;
+    }
+
+    /* ---------- 梦角之间互相搭话 ---------- */
+    async function peerList() {
+        try {
+            const p = await CxShared.peers();
+            return (p || []).filter(Boolean);
+        } catch (e) { return []; }
+    }
+
+    function otherChar(pool, exclude) {
+        const ex = exclude || [];
+        const cand = (pool || []).filter(p => p && p.id && ex.indexOf(p.id) < 0);
+        if (!cand.length) return null;
+        return cand[Math.floor(Math.random() * cand.length)];
     }
 
     async function persist() {
@@ -148,6 +181,8 @@
                         if (!c || typeof c !== 'object') return;
                         if (!c.name) c.name = c.author === 'me' ? myLabel() : nameOf('ta');
                         if (!c.sid && c.author === 'ta') { try { c.sid = CxShared.sid(); } catch (e) { } }
+                        /* 老数据里梦角接过梦角的腔，把「回复 XXX」的引线摘掉，只当一句普通留言 */
+                        if (c.replyTo && c.replyTo !== myLabel() && c.author === 'ta') c.replyTo = '';
                     });
                     return m;
                 }).filter(Boolean);
@@ -171,10 +206,6 @@
                     <button class="mm-close" id="mm-close-btn" title="关闭"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="mm-compose">
-                    <div class="mm-identity" id="mm-identity">
-                        <button class="mm-id-btn active" data-author="me">以 我 的身份</button>
-                        <button class="mm-id-btn" data-author="ta">以 TA 的身份</button>
-                    </div>
                     <textarea class="mm-input" id="mm-input" placeholder="此刻想说点什么…"></textarea>
                     <div class="mm-tools">
                         <div class="mm-thumbs" id="mm-thumbs"></div>
@@ -201,20 +232,22 @@
         }
 
         list.innerHTML = moments.map(m => {
-            const av = authorAvatar(m);
-            const avHtml = av
-                ? `<img src="${esc(av)}" alt="">`
-                : `<i class="fas fa-user"></i>`;
+            const avHtml = avatarHTML(m);
             const imgs = (m.images && m.images.length)
                 ? `<div class="mm-item-imgs">${m.images.map(src => `<img src="${esc(src)}" alt="">`).join('')}</div>`
                 : '';
             const comments = Array.isArray(m.comments) ? m.comments : [];
             const commentHtml = `
                 <div class="mm-comments">
-                    ${comments.map(c => `<div class="mm-comment" data-cid="${esc(c.id || '')}"><b>${esc(authorName(c))}</b>${c.replyTo ? `<i class="mm-re">回复 ${esc(c.replyTo)}：</i>` : ''}<span>${esc(c.text)}</span></div>`).join('')}
+                    ${comments.map(c => {
+                        const replyable = c.author === 'ta';
+                        return `<div class="mm-comment${replyable ? ' is-ta' : ''}" data-cid="${esc(c.id || '')}"${replyable ? ` data-reply="${esc(authorName(c))}" data-rsid="${esc(c.sid || '')}"` : ''}>
+                            <span class="mm-c-av">${avatarHTML(c)}</span>
+                            <b>${esc(authorName(c))}</b>${c.replyTo ? `<i class="mm-re">回复 ${esc(c.replyTo)}：</i>` : ''}<span class="mm-c-text">${esc(c.text)}</span>
+                        </div>`;
+                    }).join('')}
                     <div class="mm-comment-bar">
                         <button class="mm-comment-add" data-comment="${esc(m.id)}"><i class="fas fa-comment-dots"></i> 留言</button>
-                        <button class="mm-comment-add mm-comment-ta" data-tacomment="${esc(m.id)}"><i class="fas fa-wand-magic-sparkles"></i> 让 ${esc(charOf(m).name)} 说一句</button>
                     </div>
                 </div>`;
             return `
@@ -260,15 +293,6 @@
 
         sheet.addEventListener('click', (e) => {
             if (e.target === sheet) close();
-        });
-
-        document.getElementById('mm-identity').addEventListener('click', (e) => {
-            const btn = e.target.closest('[data-author]');
-            if (!btn) return;
-            draftAuthor = btn.dataset.author;
-            document.querySelectorAll('#mm-identity .mm-id-btn').forEach(b => {
-                b.classList.toggle('active', b.dataset.author === draftAuthor);
-            });
         });
 
         const input = document.getElementById('mm-input');
@@ -326,48 +350,50 @@
                 return;
             }
             const cBtn = e.target.closest('[data-comment]');
-            const taBtn = e.target.closest('[data-tacomment]');
-            if (taBtn) {
-                const item0 = moments.find(m => m.id === taBtn.dataset.tacomment);
-                const ok = await charComment(taBtn.dataset.tacomment, item0 ? charOf(item0) : null);
-                if (!ok) showNotification('刚说过话，先等一会儿', 'warning', 2000);
-                return;
-            }
-            if (cBtn) {
-                const item = moments.find(m => m.id === cBtn.dataset.comment);
-                if (!item) return;
-                const box = cBtn.closest('.mm-comments');
-                if (!box) return;
-                const openRow = box.querySelector('.mm-cinput-row');
-                if (openRow) { openRow.querySelector('.mm-cinput').focus(); return; }
-                const row = document.createElement('div');
-                row.className = 'mm-cinput-row';
-                row.innerHTML = `<input class="mm-cinput" type="text" maxlength="80" placeholder="留一句…">
-                    <button class="mm-csend">发送</button>`;
-                box.insertBefore(row, box.querySelector('.mm-comment-bar'));
-                const inp = row.querySelector('.mm-cinput');
-                inp.focus();
-                const commit = async () => {
-                    const text = (inp.value || '').trim();
-                    if (!text) { row.remove(); return; }
-                    if (!Array.isArray(item.comments)) item.comments = [];
-                    item.comments.push({
-                        id: 'c' + Date.now().toString(36),
-                        author: 'me',
-                        name: myLabel(),
-                        text,
-                        time: new Date().toISOString()
-                    });
-                    await persist();
-                    renderList();
-                    schedulePartnerReply(item.id);
-                };
-                row.querySelector('.mm-csend').addEventListener('click', commit);
-                inp.addEventListener('keydown', (ev) => {
-                    if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
-                    if (ev.key === 'Escape') row.remove();
+            const cHit = e.target.closest('.mm-comment[data-reply]');
+            if (!cBtn && !cHit) return;
+            const holder = (cBtn || cHit).closest('.mm-item');
+            const item = holder ? moments.find(m => m.id === holder.dataset.id) : null;
+            if (!item) return;
+            const box = (cBtn || cHit).closest('.mm-comments');
+            if (!box) return;
+            const openRow = box.querySelector('.mm-cinput-row');
+            if (openRow) { openRow.querySelector('.mm-cinput').focus(); return; }
+            /* 点谁的留言就回谁：输入框里写明称呼 */
+            const replyTo = cHit ? (cHit.dataset.reply || '') : '';
+            const replySid = cHit ? (cHit.dataset.rsid || '') : '';
+            const replyCid = cHit ? (cHit.dataset.cid || '') : '';
+            box.querySelectorAll('.mm-comment.is-target').forEach(n => n.classList.remove('is-target'));
+            if (cHit) cHit.classList.add('is-target');
+            const row = document.createElement('div');
+            row.className = 'mm-cinput-row';
+            row.innerHTML = `<input class="mm-cinput" type="text" maxlength="80" placeholder="${replyTo ? '回复 ' + esc(replyTo) + '…' : '留一句…'}">
+                <button class="mm-csend">发送</button>`;
+            box.insertBefore(row, box.querySelector('.mm-comment-bar'));
+            const inp = row.querySelector('.mm-cinput');
+            inp.focus();
+            const commit = async () => {
+                const text = (inp.value || '').trim();
+                if (!text) { row.remove(); return; }
+                if (!Array.isArray(item.comments)) item.comments = [];
+                item.comments.push({
+                    id: 'c' + Date.now().toString(36),
+                    author: 'me',
+                    name: myLabel(),
+                    text,
+                    replyTo: replyTo,
+                    replyToCid: replyCid,
+                    time: new Date().toISOString()
                 });
-            }
+                await persist();
+                renderList();
+                schedulePartnerReply(item.id, replySid);
+            };
+            row.querySelector('.mm-csend').addEventListener('click', commit);
+            inp.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+                if (ev.key === 'Escape') row.remove();
+            });
         });
 
         document.addEventListener('keydown', (e) => {
@@ -382,20 +408,13 @@
 
         const item = {
             id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-            author: draftAuthor,
+            author: 'me',
+            name: myLabel(),
             text,
             images: draftImages.slice(),
             comments: [],
             time: new Date().toISOString()
         };
-        if (draftAuthor === 'ta') {
-            const c = charOf(null);
-            item.sid = c.id || '';
-            item.name = c.name || '';
-            item.avatar = c.avatar || '';
-        } else {
-            item.name = myLabel();
-        }
         moments.unshift(item);
 
         input.value = '';
@@ -428,8 +447,7 @@
     const AI_POST_CD = 25 * 60 * 1000;   // 自动发动态的最小间隔
     const AI_POST_MAX = 3;               // 一次打开页面最多自动发几条
 
-    function cardLine(maxLen, fallback) {
-        try {
+    function cardLine(maxLen, fallback) {        try {
             if (typeof window.pickCardLine === 'function') {
                 const t = window.pickCardLine(maxLen || 48, fallback);
                 if (t) return t;
@@ -452,8 +470,9 @@
         const c = char || charOf(null);
         const text = cardLine(52, TA_POST_FALLBACK);
         if (!text) return;
+        const mid = taNewId('m');
         moments.unshift({
-            id: taNewId('m'),
+            id: mid,
             author: 'ta',
             sid: c.id || '',
             name: c.name || '',
@@ -468,23 +487,35 @@
         await persist();
         repaintIfOpen();
         try { showNotification(`「${c.name}」发了一条朋友圈`, 'success', 2600); } catch (e) { }
+        /* 梦角只跟我说话，别人发的帖底下不搭话 */
     }
 
-    /* 某个角色来留一句：可以回我，也可以回别的梦角 */
-    async function taComment(momentId, char) {
+    /* 某个角色来留一句：只回我，绝不接别的梦角的话 */
+    async function taComment(momentId, char, forceSid) {
         await load();
         const item = moments.find(m => m.id === momentId);
         if (!item) return false;
         if (!Array.isArray(item.comments)) item.comments = [];
 
-        const c = char || charOf(item);
         const last = lastComment(item);
-        /* 同一个角色不连着说两句 */
-        if (last && last.author === 'ta' && (last.sid || '') === (c.id || '')) return false;
 
-        const replyTo = last
-            ? (last.author === 'me' ? myLabel() : (last.name || ''))
-            : '';
+        /* 轮次必须在我这儿：我发了帖还没人说话，或者最后一句是我说的。
+           梦角发的帖没人说话、最后一句是梦角，都直接不接 */
+        const mineTurn = last ? last.author === 'me' : item.author === 'me';
+        if (!mineTurn) return false;
+
+        /* 没指定谁说话：挑一个不是发帖本人的梦角，免得自己给自己留言 */
+        let c = char;
+        if (!c) {
+            const ex = [];
+            if (item.author === 'ta' && item.sid) ex.push(item.sid);
+            c = otherChar(await peerList(), ex) || charOf(item);
+        }
+        /* 同一个角色不连着说两句（被点名回复时例外） */
+        if (!forceSid && last && last.author === 'ta' && (last.sid || '') === (c.id || '')) return false;
+
+        const replyTo = last ? (last.author === 'me' ? myLabel() : '') : '';
+
         const text = cardLine(44, TA_REPLY_FALLBACK);
 
         item.comments.push({
@@ -509,7 +540,7 @@
         return true;
     }
 
-    function schedulePartnerReply(momentId) {
+    function schedulePartnerReply(momentId, preferSid) {
         // 同一条动态短时间只排一次
         if (!window.__mmReplyTimers) window.__mmReplyTimers = {};
         if (window.__mmReplyTimers[momentId]) return;
@@ -519,16 +550,20 @@
         setTimeout(() => {
             delete window.__mmReplyTimers[momentId];
             let c = null;
-            try { c = CxShared.pickOther([]) || CxShared.current(); } catch (e) { }
-            taComment(momentId, c).catch(() => { });
+            try {
+                /* 点名回了谁，就由谁来接话；没点名就随便一个别的梦角 */
+                if (preferSid) c = CxShared.byId(preferSid);
+                if (!c) c = CxShared.pickOther([]) || CxShared.current();
+            } catch (e) { }
+            taComment(momentId, c, preferSid).catch(() => { });
         }, delay);
     }
 
-    /* 有人说过话、并且最后一句不是自己说的，就还有得聊 */
+    /* 轮次在我这儿才算有话可说：我发的帖还没人说话，或最后一句是我说的 */
     function needsReply(m) {
         const last = lastComment(m);
         if (!last) return m.author === 'me';
-        return true;
+        return last.author === 'me';
     }
 
     async function aiTick() {
@@ -543,7 +578,7 @@
             taPost(c).catch(() => { });
             return;
         }
-        // 二、挑一条还有话可说的动态，换一个角色去接
+        // 二、挑一条「轮到我」的动态，找个梦角回我；梦角之间不接话
         if (Math.random() < (typeof window.prob === 'function' ? window.prob('momentsCatch', 0.16) : 0.16)) {
             const cand = moments.filter(needsReply).slice(0, 8);
             if (!cand.length) return;
@@ -574,12 +609,6 @@
         /* 先把所有梦角的名字和头像拿回来，列表里才认得出是谁发的 */
         try { if (window.CxShared) await CxShared.peers(); } catch (e) { }
         await load();
-        const taBtn = document.querySelector('#mm-identity [data-author="ta"]');
-        if (taBtn) {
-            let who = 'TA';
-            try { who = CxShared.currentName(); } catch (e) { }
-            taBtn.textContent = '以 ' + who + ' 的身份';
-        }
         renderList();
         loadAvatars();
         renderThumbs();

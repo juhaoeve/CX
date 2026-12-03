@@ -624,6 +624,7 @@
 
 .mm-comment {
     display: flex;
+    align-items: flex-start;
     gap: 5px;
     font-size: 11.5px;
     line-height: 1.75;
@@ -6839,6 +6840,43 @@ html[data-theme="dark"] .mm-comments { background: rgba(255, 255, 255, .05); }
 
 .mm-comment { font-size: 11.5px; line-height: 1.8; gap: 6px; }
 .mm-comment b { color: var(--accent-color); opacity: .85; }
+/* 没设头像的人：名字首字 + 固定色，一人一个样子 */
+.mm-av-letter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    border-radius: inherit;
+    user-select: none;
+}
+/* 留言里的小头像 */
+.mm-comment .mm-c-av {
+    flex: 0 0 15px;
+    width: 15px;
+    height: 15px;
+    margin-top: 4px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(var(--accent-color-rgb), .12);
+}
+.mm-comment .mm-c-av img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.mm-comment .mm-c-av .mm-av-letter { font-size: 7.5px; }
+/* 梦角的留言可以点着回他 */
+.mm-comment.is-ta { cursor: pointer; border-radius: 7px; }
+.mm-comment.is-ta:active { background: rgba(var(--accent-color-rgb), .10); }
+.mm-comment.is-target {
+    background: rgba(var(--accent-color-rgb), .12);
+    box-shadow: 0 0 0 3px rgba(var(--accent-color-rgb), .10);
+}
+.mm-comment .mm-c-text { flex: 1; min-width: 0; word-break: break-word; }
 .mm-comment-bar { gap: 8px; }
 
 .mm-comment-add {
