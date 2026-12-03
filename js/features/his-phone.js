@@ -11,7 +11,7 @@
 
     const STORE_NAME = 'hisPhone';
     const FAIL_CHANCE = 0.14;        // 发出去但没送到
-    const FAIL_TTL = 10 * 60 * 1000; // 没发出去的那条只留十分钟，不进历史记录
+    const FAIL_KEEP = 60;            // 没发出去的那条一直留着，只有点 ! 才清；只封顶条数
     const ASK_COOLDOWN = 20 * 1000;  // 问一次「要查手机」的冷却
     const RESET_COOLDOWN = 25 * 1000; // 求他换密码的冷却
     const RESET_AGREE = 0.55;        // 他愿意把密码换成你推荐的那串
@@ -33,9 +33,13 @@
     let curNote = '';                // 正在看的备忘录
 
     /* ---------- 存取 ---------- */
+    /* 会话没就绪时不给键：宁可这次不写，也不能写到兜底键上去，
+       否则刷新回来读到的是真存档，改过的东西（比如锁屏密码）就像没改过 */
     function storeKey() {
-        try { return getStorageKey(STORE_NAME); }
-        catch (e) { return 'hisPhone'; }
+        try {
+            const k = getStorageKey(STORE_NAME);
+            return k || null;
+        } catch (e) { return null; }
     }
 
     function newPin() {
@@ -53,7 +57,10 @@
 
     function load() {
         let raw = {};
-        try { raw = JSON.parse(localStorage.getItem(storeKey()) || '{}') || {}; } catch (e) { raw = {}; }
+        try {
+            const k = storeKey();
+            raw = (k && JSON.parse(localStorage.getItem(k) || '{}')) || {};
+        } catch (e) { raw = {}; }
         S = {
             pin: /^\d{4}$/.test(String(raw.pin || '')) ? String(raw.pin) : newPin(),
             peeked: !!raw.peeked,
@@ -83,7 +90,31 @@
     }
 
     function save() {
-        try { localStorage.setItem(storeKey(), JSON.stringify(S)); } catch (e) { }
+        try {
+            const k = storeKey();
+            if (!k) return;   /* 会话没就绪，这次不写，别落到兜底键上 */
+            localStorage.setItem(k, JSON.stringify(S));
+        } catch (e) { }
+    }
+
+    /* 改锁屏密码：写进去以后立刻回读校验一次，避免被别的写入盖回旧值 */
+    function setPin(pin) {
+        const val = String(pin || '');
+        if (!/^\d{4}$/.test(val)) return false;
+        if (!S) load();
+        const k = storeKey();
+        if (!k) return false;
+        S.pin = val;
+        save();
+        try {
+            const raw = JSON.parse(localStorage.getItem(k) || '{}') || {};
+            if (String(raw.pin) !== val) {
+                raw.pin = val;
+                localStorage.setItem(k, JSON.stringify(raw));
+            }
+            const back = JSON.parse(localStorage.getItem(k) || '{}') || {};
+            return String(back.pin) === val;
+        } catch (e) { return false; }
     }
 
     /* ---------- 小工具 ---------- */
@@ -232,15 +263,14 @@
         (S.failed || []).forEach((f) => {
             out.push({ id: String(f.id || ''), side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true });
         });
-        /* 没发出去的不算聊天记录：过一阵就自己消失 */
-        const cutoff = Date.now() - FAIL_TTL;
-        const fresh = (S.failed || []).filter(f => f && Number(f.ts || 0) > cutoff);
-        if (fresh.length !== (S.failed || []).length) {
-            S.failed = fresh;
+        /* 没发出去的不算聊天记录：永久保留，点左边的 ! 才清掉；只封顶条数，免得越攒越多 */
+        if ((S.failed || []).length > FAIL_KEEP) {
+            S.failed = S.failed.slice(-FAIL_KEEP);
             save();
         }
-        out.sort((a, b) => a.ts - b.ts);
-        return out.filter(e => !e.failed || Number(e.ts || 0) > cutoff);
+        const hist = out.filter(e => !e.failed).sort((a, b) => a.ts - b.ts);
+        const fails = out.filter(e => e.failed).sort((a, b) => a.ts - b.ts);
+        return hist.concat(fails);
     }
 
     function unreadCount() {
@@ -308,15 +338,20 @@
         if (!box) return;
 
         const all = chatEntries();
-        const list = all.slice(Math.max(0, all.length - MAX_MSGS));
+        const hist = all.filter(e => !e.failed);
+        const fails = all.filter(e => e.failed);
+        /* 没发出去的那几条永远压在最后，不随聊天记录滚走 */
+        const list = hist.slice(Math.max(0, hist.length - MAX_MSGS)).concat(fails);
 
         let html = '';
         let lastTs = 0;
+        let prevFailed = false;
         list.forEach((e) => {
-            if (!lastTs || e.ts - lastTs > 6 * 60 * 1000) {
+            if (!lastTs || e.ts - lastTs > 6 * 60 * 1000 || (e.failed && !prevFailed)) {
                 html += `<div class="hp-time-div">${timeText(e.ts)}</div>`;
             }
             lastTs = e.ts;
+            prevFailed = !!e.failed;
 
             const who = e.side === 'me' ? 'me' : 'ta';
             const ava = e.side === 'me'
@@ -331,7 +366,7 @@
                 ${who === 'me' ? ava : ''}
                 <div class="hp-bwrap">
                     ${e.failed ? `<i class="hp-fail" data-fail="${esc(e.id || '')}" title="没发出去，点一下清掉">!</i>` : ''}
-                    <div class="hp-bubble${e.recalled ? ' is-recalled' : ''}${(e.img && !e.text) ? ' is-photo' : ''}">${body}${e.mood ? `<span class="hp-mood">${esc(e.mood)}</span>` : ''}</div>
+                    <div class="hp-bubble${e.recalled ? ' is-recalled' : ''}${(e.img && !e.text) ? ' is-photo' : ''}">${body}${e.mood ? `<span class="hp-mood">${esc(e.mood)}</span>` : ''}${e.failed ? '<span class="hp-fail-tag">没发出去 · 点左边 ! 清掉</span>' : ''}</div>
                 </div>
                 ${who === 'ta' ? ava : ''}
             </div>`;
@@ -468,20 +503,8 @@
         if (!body) return;
         const all = (window.ExtraLib && window.ExtraLib.PROBS) || [];
         if (!all.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
-        /* 只留最常动的那几项，其余按默认值在后台跑 */
-        const MAIN = [
-            'chatExtra', 'chatQuote', 'chatSticker', 'chatEmoji', 'chatReadNoReply', 'chatNoSend',
-            'hpMood', 'hpFish', 'hpFail',
-            'momentsPost', 'momentsReply',
-            'mailBack', 'mailNew',
-            'callIn',
-            'presenceBoot', 'presenceTick',
-            'patrolMeBoot', 'patrolMeTick', 'patrolMeBusy', 'patrolMeBusyLock',
-            'leaveTaLeave', 'leaveTaBack',
-            'ycTaAutoThrow', 'ycTaThrowBack',
-            'farmHarvest', 'farmCatchFish', 'farmCollectPet', 'farmBuy'
-        ];
-        const list = all.filter(p => MAIN.indexOf(p.k) !== -1);
+        /* 全站概率都摊开在这里，按组排，组名可点着跳 */
+        const list = all;
         const bar = screen.querySelector('#hp-prob-bar');
         const ttl = screen.querySelector('#hp-prob .hp-chat-title span');
         if (ttl) ttl.textContent = '共 ' + list.length + ' 项';
@@ -1036,6 +1059,7 @@
             return;
         }
         S.resetAt = now;
+        save();
         const want = buf;
         resetMode = false;
         buf = '';
@@ -1051,12 +1075,28 @@
             box.classList.add('is-on');
         }
         if (yes) {
-            S.pin = want;
-            save();
+            const ok = setPin(want);
+            if (ok) {
+                try {
+                    addMessage({
+                        id: Date.now() + Math.random(),
+                        sender: null,
+                        type: 'system',
+                        text: '锁屏密码改成 ' + want + ' 了',
+                        timestamp: new Date(),
+                        status: 'received',
+                        favorited: false,
+                        note: null
+                    });
+                } catch (e) { }
+            } else {
+                notify('这次没存上，等会儿再提一次');
+            }
             setTimeout(() => {
                 if (!screen) return;
                 const b = screen.querySelector('#hp-ask-reply');
                 if (b) b.classList.remove('is-on');
+                if (!ok) return;
                 unlocked = true;
                 showView('home');
             }, 1100);
