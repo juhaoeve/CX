@@ -806,7 +806,9 @@
             taSays(cardLine(40) || '这个我先记着，等我宽裕点。');
             return null;
         }
-        const c = pick(pool);
+        const c = (Math.random() < (typeof window.prob === 'function' ? window.prob('shopNoPrice', 0.18) : 0.18))
+            ? pool.slice().sort((x, y) => Number(y.price) - Number(x.price))[0]
+            : pick(pool);
         if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('ta', -Number(c.price));
         load();
         const idx = S.cart.findIndex(x => x.id === c.id);
@@ -860,11 +862,18 @@
         try { localStorage.setItem(taBuyMetaKey(), JSON.stringify(m)); } catch (e) { }
     }
 
-    /* 挑一件他买得起的东西，偏向他常买的价位 */
+    /* 挑一件他买得起的东西：有时候他根本不看价签，有时候专挑便宜档 */
     function pickAffordable() {
         const b = bal();
         const pool = GOODS.filter(g => g.price <= b.ta);
         if (!pool.length) return null;
+        const noPrice = typeof window.prob === 'function' ? window.prob('shopNoPrice', 0.18) : 0.18;
+        if (Math.random() < noPrice) {
+            /* 不看价：专挑贵的那头，贵到买得起为止 */
+            const sorted = pool.slice().sort((x, y) => y.price - x.price);
+            const top = sorted.slice(0, Math.max(1, Math.ceil(sorted.length * 0.35)));
+            return pick(top);
+        }
         const cheap = pool.filter(g => g.price <= 300);
         const from = (cheap.length && Math.random() < (typeof window.prob === 'function' ? window.prob('shopCheap', 0.72) : 0.72)) ? cheap : pool;
         return pick(from);

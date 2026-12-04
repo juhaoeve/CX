@@ -85,7 +85,8 @@
                 text: String(f.text || '').slice(0, 120),
                 ts: Number(f.ts || Date.now())
             })).slice(0, FISH_MAX) : [],
-            fishOn: raw.fishOn === false ? false : true
+            fishOn: raw.fishOn === false ? false : true,
+            dropped: Array.isArray(raw.dropped) ? raw.dropped.map(String).slice(-200) : []
         };
         save();
         return S;
@@ -262,8 +263,33 @@
                 mood: (isTa && !m.recalled && !m.image) ? moodFor(m) : ''
             });
         });
+        const seenFail = {};
         (S.failed || []).forEach((f) => {
-            out.push({ id: String(f.id || ''), side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true });
+            const fid = String(f.id || '');
+            if (fid && seenFail[fid]) return;
+            if (fid) seenFail[fid] = 1;
+            out.push({ id: fid, side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true });
+        });
+        /* 兜底：聊天里那条「没发出去」的淡提示本身就是凭据。
+           万一 hisPhone 这份存档丢了 / 被覆盖，照提示里的原文补回来，不至于只有提示没内容 */
+        const droppedIds = S.dropped || [];
+        list.forEach((m) => {
+            if (!m || m.type !== 'ghost' || !m.failId) return;
+            const fid = String(m.failId);
+            if (seenFail[fid]) return;
+            if (droppedIds.indexOf(fid) >= 0) return;
+            const txt = String(m.failText || '').slice(0, 300);
+            if (!txt) return;
+            seenFail[fid] = 1;
+            out.push({
+                id: fid,
+                side: 'ta',
+                ts: new Date(m.timestamp).getTime() || Date.now(),
+                text: txt,
+                img: '',
+                recalled: false,
+                failed: true
+            });
         });
         /* 没发出去的不算聊天记录：永久保留，点左边的 ! 才清掉；只封顶条数，免得越攒越多 */
         if ((S.failed || []).length > FAIL_KEEP) {
@@ -366,7 +392,7 @@
         if (!screen) return;
         const chip = screen.querySelector('#hp-fail-jump');
         if (!chip) return;
-        const n = (S && S.failed ? S.failed.length : 0);
+        const n = chatEntries().filter(e => e.failed).length;
         chip.classList.toggle('is-on', n > 0);
         const num = chip.querySelector('b');
         if (num) num.textContent = String(n);
@@ -478,6 +504,57 @@
     }
 
     /* ---------- 摸鱼 ---------- */
+    /* 摸鱼这条流水账放共享层：一张表，每条写清是谁。
+       这样几个梦角共用「他的手机」时不会串台，也能看出谁在走神 */
+    const FISH_STORE = 'fishLog';
+
+    function fishKey() {
+        try { return CxShared.key(FISH_STORE); } catch (e) { return ''; }
+    }
+
+    function meChar() {
+        try {
+            const me = CxShared.current ? CxShared.current() : null;
+            if (me && me.name) return { id: me.id || '', name: me.name };
+        } catch (e) { }
+        return { id: (typeof SESSION_ID !== 'undefined' ? SESSION_ID : ''), name: (settings && settings.partnerName) || '他' };
+    }
+
+    function fishAll() {
+        const key = fishKey();
+        if (!key) return [];
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (e) { list = []; }
+        if (!Array.isArray(list)) return [];
+        return list.filter(f => f && f.ts && f.text);
+    }
+
+    function fishWrite(list) {
+        const key = fishKey();
+        if (!key) return;
+        list.sort((a, b) => b.ts - a.ts);
+        try { localStorage.setItem(key, JSON.stringify(list.slice(0, FISH_MAX))); } catch (e) { }
+    }
+
+    /* 老数据是按会话存的，第一次进他的手机时搬进共享表，顺便补上是谁 */
+    function fishMigrateLegacy() {
+        if (!S || !S.fish || !S.fish.length) return;
+        const me = meChar();
+        const list = fishAll();
+        const have = {};
+        list.forEach(f => { have[String(f.id)] = 1; });
+        S.fish.forEach(f => {
+            if (!f || !f.ts) return;
+            const id = String(f.id || ('f' + f.ts.toString(36)));
+            if (have[id]) return;
+            have[id] = 1;
+            list.push({ id: id, text: String(f.text || '').slice(0, 120), ts: f.ts, sid: f.sid || me.id, who: f.who || me.name });
+        });
+        fishWrite(list);
+        S.fish = [];
+        save();
+    }
+
     function sameDay(a, b) {
         const da = hisDate(a), db = hisDate(b);
         return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
@@ -485,7 +562,7 @@
 
     function fishToday() {
         const now = Date.now();
-        return (S && S.fish ? S.fish : []).filter(f => sameDay(f.ts, now)).length;
+        return fishAll().filter(f => sameDay(f.ts, now)).length;
     }
 
     function fishDayLabel(ts) {
@@ -495,13 +572,19 @@
         return (d.getMonth() + 1) + '月' + d.getDate() + '日';
     }
 
-    function addFish(line) {
-        if (!S) return;
+    function addFish(line, char) {
+        const c = char || meChar();
         const lib = fishLib();
         const text = line || (lib.length ? lib[Math.floor(Math.random() * lib.length)] : '走神了一会儿');
-        S.fish.unshift({ id: 'f' + Date.now().toString(36), text: String(text).slice(0, 120), ts: Date.now() });
-        S.fish = S.fish.slice(0, FISH_MAX);
-        save();
+        const list = fishAll();
+        list.unshift({
+            id: 'f' + Date.now().toString(36) + Math.floor(Math.random() * 900 + 100),
+            text: String(text).slice(0, 120),
+            ts: Date.now(),
+            sid: c.id || '',
+            who: c.name || '他'
+        });
+        fishWrite(list);
         if (view === 'fish') renderFish();
         renderHome();
     }
@@ -512,11 +595,26 @@
         addFish('');
     }
 
+    /* 后台也照常走神：不看他的手机、页面在后台时，按概率自己摸一次，
+       摸完推一句是谁在摸 */
+    function bgFishTick() {
+        try {
+            if (document.hidden) return;
+            if (!storeKey()) return;
+            if (!S) load();
+            if (!S || S.fishOn === false) return;
+            if (Math.random() >= p('hpFish', 0.25)) return;
+            const me = meChar();
+            addFish('', me);
+            notify('「' + me.name + '」在摸鱼');
+        } catch (e) { }
+    }
+
     function renderFish() {
         if (!screen) return;
         const list = screen.querySelector('#hp-fish-list');
         if (!list) return;
-        const all = (S.fish || []).slice().sort((a, b) => b.ts - a.ts);
+        const all = fishAll();
         const cnt = screen.querySelector('#hp-fish-count');
         if (cnt) cnt.textContent = all.length ? ('今天 ' + fishToday() + ' 次 · 一共 ' + all.length + ' 次') : '他今天走神几次';
         const sw = screen.querySelector('#hp-fish-auto');
@@ -526,11 +624,12 @@
             sw.innerHTML = `<i class="fas fa-circle-dot"></i> 自动摸鱼 ${on ? '开' : '关'}`;
         }
         if (!all.length) {
-            list.innerHTML = '<div class="hp-empty">他今天还没摸鱼。<br>你可以让他摸一会儿。</div>';
+            list.innerHTML = '<div class="hp-empty">今天还没人摸鱼。<br>你可以让他摸一会儿。</div>';
             return;
         }
         list.innerHTML = all.map(f => `<div class="hp-fish-row">
             <span class="hp-fish-time">${timeText(f.ts)}</span>
+            <b class="hp-fish-who">${esc(f.who || '他')}</b>
             <span class="hp-fish-text">${esc(f.text)}</span>
             <em class="hp-fish-day">${fishDayLabel(f.ts)}</em>
         </div>`).join('');
@@ -764,10 +863,18 @@
         if (changed) saveAlbum();
     }
 
-    /* 他相册里的照片 = 他从聊天里收下的 + 我自己加进去的（表情包一律不算照片） */
+    /* 他相册里的照片 = 他从聊天里收下的 + 我自己加进去的（表情包一律不算照片）
+       同一张图只留一张，不管是从聊天收的还是我自己塞的 */
     function albumPhotos() {
         syncAlbumPicks();
         const out = [];
+        const seenSrc = {};
+        const pushUnique = (p) => {
+            const key = String(p.src || '');
+            if (!key || seenSrc[key]) return;
+            seenSrc[key] = 1;
+            out.push(p);
+        };
         const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
         list.forEach((m) => {
             if (!m || m.recalled || !m.image) return;
@@ -775,7 +882,7 @@
             if (isStickerMsg(m)) return;
             const id = 'm' + String(m.id);
             if (albumPick[id] !== 1) return;
-            out.push({
+            pushUnique({
                 id: id,
                 src: m.image,
                 ts: new Date(m.timestamp).getTime() || 0,
@@ -783,7 +890,7 @@
             });
         });
         albumManual.forEach((p) => {
-            out.push({ id: String(p.id), src: p.src, ts: Number(p.ts || 0), auto: false });
+            pushUnique({ id: String(p.id), src: p.src, ts: Number(p.ts || 0), auto: false });
         });
         out.sort((a, b) => b.ts - a.ts);
         return out;
@@ -972,6 +1079,11 @@
     function addPhotoFile(file) {
         if (!file) return;
         shrinkPhoto(file).then((src) => {
+            /* 同一张图只进一次相册 */
+            if (albumPhotos().some(p => String(p.src) === String(src))) {
+                notify('这张已经在他相册里了');
+                return;
+            }
             albumManual.unshift({ id: 'p' + Date.now().toString(36), src: src, ts: Date.now() });
             saveAlbum();
             renderAlbum();
@@ -1216,6 +1328,9 @@
     function dropFailed(id) {
         if (!id) return;
         S.failed = (S.failed || []).filter(f => String(f.id || '') !== String(id));
+        if (!Array.isArray(S.dropped)) S.dropped = [];
+        S.dropped.push(String(id));
+        S.dropped = S.dropped.slice(-200);
         save();
         renderChat();
     }
@@ -1564,8 +1679,9 @@
 
             // 摸鱼
             if (e.target.closest('#hp-fish-now')) {
-                addFish('');
-                notify('他又走神了');
+                const me = meChar();
+                addFish('', me);
+                notify('「' + me.name + '」在摸鱼');
                 return;
             }
             if (e.target.closest('#hp-fish-auto')) {
@@ -1616,6 +1732,7 @@
     /* ---------- 开关 ---------- */
     function open() {
         load();
+        fishMigrateLegacy();
         build();
         buf = '';
         unlocked = false;
@@ -1672,6 +1789,11 @@
 
     /* 相册先读进内存：主聊天里「发张照片」要用 */
     try { loadAlbum(); } catch (e) { }
+
+    /* 不看他手机的时候也照常过日子：每 5 分钟按概率自己摸一次 */
+    const FISH_BG_TICK = 5 * 60 * 1000;
+    setTimeout(bgFishTick, 60 * 1000);
+    setInterval(bgFishTick, FISH_BG_TICK);
 
     window.HisPhone = {
         open: open,

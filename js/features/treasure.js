@@ -37,13 +37,34 @@
         try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
     }
 
+    /* 同一样东西只留一份：礼物看名字+价格，照片看原图，信看正文 */
+    function itemKey(it) {
+        if (!it) return '';
+        if (it.kind === 'photo') return 'photo|' + String(it.img || '');
+        if (it.kind === 'letter') return 'letter|' + String(it.text || '').trim().slice(0, 300);
+        return 'gift|' + String(it.title || '') + '|' + Number(it.price || 0);
+    }
+
+    function dedupe(list) {
+        const seen = {};
+        const out = [];
+        (list || []).forEach((it) => {
+            if (!it) return;
+            const k = itemKey(it);
+            if (!k || seen[k]) return;
+            seen[k] = 1;
+            out.push(it);
+        });
+        return out;
+    }
+
     function load() {
         if (S) return S;
         try {
             const raw = localStorage.getItem(storeKey());
             const o = raw ? JSON.parse(raw) : null;
             if (o && Array.isArray(o.items)) {
-                S = { items: o.items, seen: o.seen || {} };
+                S = { items: dedupe(o.items), seen: o.seen || {} };
                 return S;
             }
         } catch (e) { }
@@ -143,6 +164,10 @@
             at: Date.now()
         };
         if (!item.note) item.note = cardLine(46);
+
+        /* 一样东西只收一遍 */
+        const k = itemKey(item);
+        if (k && S.items.some(x => itemKey(x) === k)) return null;
 
         S.items.unshift(item);
         /* 照片限个数，太占地方 */

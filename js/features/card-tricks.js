@@ -80,9 +80,17 @@
             + `</div>`;
     }
 
+    /* 红包 / 转账 / 礼物是打出去就落地的，不能撤回 */
+    function noRecall(msg) {
+        const sp = msg && msg.special;
+        if (!sp) return false;
+        return sp.kind === 'transfer' || sp.kind === 'redpacket' || sp.kind === 'gift';
+    }
+
     function recall(id) {
         const msg = findMsg(id);
         if (!msg || msg.sender === 'user' || msg.recalled) return false;
+        if (noRecall(msg)) return false;
 
         msg.recalled = true;
         save();
@@ -165,6 +173,7 @@
     function maybeTrick(id) {
         const msg = findMsg(id);
         if (!msg || msg.sender === 'user' || msg.type === 'system') return;
+        if (noRecall(msg) || (msg.special && msg.special.survey)) return;   // 红包 / 转账 / 礼物 / 问卷不参与
         if (msg._ctSeen) return;
         msg._ctSeen = true;
 

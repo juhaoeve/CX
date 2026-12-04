@@ -44,6 +44,64 @@
     function key() {
         try { return getStorageKey('surveyLib') || null; } catch (e) { return null; }
     }
+
+    /* 内存里的那一份：启动时从 IndexedDB / localStorage 里挑出来的 */
+    var LIB = null;
+    var LIB_DIRTY = false;   // 用户在本次打开里存过东西，内存这份才算最新的
+    var LIB_KEY = null;      // 这份属于哪个会话
+
+    function cloneList(x) { return JSON.parse(JSON.stringify(x)); }
+
+    function readLocal() {
+        var raw = null;
+        try { raw = key() ? localStorage.getItem(key()) : null; } catch (e) { }
+        if (raw === null) return null;
+        var list = null;
+        try { list = JSON.parse(raw); } catch (e) { }
+        return Array.isArray(list) ? list : null;
+    }
+
+    function idbStore() {
+        try { return (typeof localforage !== 'undefined') ? localforage : null; } catch (e) { return null; }
+    }
+
+    function idbKey() {
+        var k = key();
+        return (k || 'surveyLib') + '__idb';
+    }
+
+    /* 启动时对齐存储：IndexedDB 优先，第一次把老 localStorage 里的搬过去。
+       会话没就绪时 key() 是空的，先等一会儿再来，别拿默认库把真数据盖掉 */
+    function bootStore(tries) {
+        tries = tries || 0;
+        if (!key()) {
+            if (tries < 80) setTimeout(function () { bootStore(tries + 1); }, 250);
+            return;
+        }
+        var store = idbStore();
+        var local = readLocal();
+        if (!store) { if (local && !LIB) LIB = local; return; }
+        store.getItem(idbKey()).then(function (v) {
+            /* 读盘期间用户已经存过东西，那就以内存这份为准，别再盖回去 */
+            if (LIB_DIRTY) {
+                try { store.setItem(idbKey(), LIB); } catch (e) { }
+                return;
+            }
+            if (Array.isArray(v)) {
+                LIB = v;
+                LIB_KEY = key();
+                /* localStorage 那份写不进去时，顺手用它给同步读兜个底 */
+                var k = key();
+                if (k) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+            } else if (local) {
+                LIB = local;
+                try { store.setItem(idbKey(), local); } catch (e) { }
+            } else {
+                var seed = loadLib();
+                try { store.setItem(idbKey(), seed); } catch (e) { }
+            }
+        }).catch(function () { if (local && !LIB) LIB = local; });
+    }
     /* 冷却时间戳跟着问卷库走，库没有键时也别写到奇怪的兜底键上 */
     function atKey() {
         var k = key();
@@ -51,22 +109,43 @@
     }
 
     function loadLib() {
-        var raw = null;
-        try { raw = key() ? localStorage.getItem(key()) : null; } catch (e) { }
-        if (raw === null) return JSON.parse(JSON.stringify(DEFAULT_LIB));
-        var list = null;
-        try { list = JSON.parse(raw); } catch (e) { }
-        if (!Array.isArray(list)) return JSON.parse(JSON.stringify(DEFAULT_LIB));
-        return list;
+        var k = key();
+        /* 换会话了就丢掉上一份，别把别人的问卷库带过来 */
+        if (LIB && LIB_KEY !== k) { LIB = null; LIB_DIRTY = false; }
+        if (LIB) return cloneList(LIB);
+        var local = readLocal();
+        if (local) { LIB = local; LIB_KEY = k; return cloneList(local); }
+        /* 会话没就绪时别把默认库记进内存，否则会盖掉真存档 */
+        if (!k) return cloneList(DEFAULT_LIB);
+        LIB = cloneList(DEFAULT_LIB);
+        LIB_KEY = k;
+        return cloneList(DEFAULT_LIB);
     }
 
-    /* 存完立刻回读核对：本地空间满了是写不进去的，别让它静默失败 */
+    /* 存完立刻回读核对：本地空间满了是写不进去的，别让它静默失败。
+       localStorage 塞满时（图片多、聊天长）自动落到 IndexedDB，长的问卷也存得住 */
     function saveLib(list) {
+        var data = cloneList(list);
+        LIB = data;
+        LIB_DIRTY = true;
         var k = key();
-        if (!k) return false;
-        var payload = JSON.stringify(list);
-        try { localStorage.setItem(k, payload); } catch (e) { return false; }
-        try { return localStorage.getItem(k) === payload; } catch (e) { return false; }
+        LIB_KEY = k;
+        var localOk = false;
+        if (k) {
+            var text = JSON.stringify(data);
+            try {
+                localStorage.setItem(k, text);
+                localOk = localStorage.getItem(k) === text;
+            } catch (e) { localOk = false; }
+        }
+        var store = idbStore();
+        if (store) {
+            try {
+                store.setItem(idbKey(), data);
+                return true;
+            } catch (e) { }
+        }
+        return localOk;
     }
 
     function partnerName() {
@@ -249,8 +328,6 @@
                 qs.push({ q: q, opts: parts.slice(0, 5) });
             });
             if (!qs.length) { notify('至少写一题：题目｜选项1｜选项2'); return; }
-            /* 有行没解析出来就别存，不然那几题会凭空消失 */
-            if (bad.length) { notify('第 ' + bad.join('、') + ' 行没写选项，补上再保存'); return; }
             var all = loadLib();
             /* 编辑要落在同一个数组里的那一项，否则改完存不进去 */
             var idx = -1;
@@ -278,7 +355,7 @@
                 item.classList.add('is-just');
                 item.scrollIntoView({ block: 'nearest' });
             }
-            notify('已保存 · ' + qs.length + ' 题');
+            notify('已保存 · ' + qs.length + ' 题' + (bad.length ? '，第 ' + bad.join('、') + ' 行没有选项已跳过' : ''));
         });
     }
 
@@ -422,6 +499,7 @@
 
     /* ================= 启动 ================= */
     function boot() {
+        bootStore();
         setTimeout(function () {
             var ak = atKey();
             var at = ak ? (Number(localStorage.getItem(ak)) || 0) : 0;

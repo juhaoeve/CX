@@ -1397,6 +1397,7 @@ const addMessage = (message) => {
                 status: 'read',
                 type: 'ghost',
                 failId: failId,
+                failText: String(message.text || '').slice(0, 300),
                 favorited: false,
                 note: null
             });

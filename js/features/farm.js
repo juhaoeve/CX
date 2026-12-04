@@ -764,11 +764,13 @@
         if (gap < CFG.offlineStepMs) { save(); return []; }
         const rounds = Math.min(CFG.offlineMax, Math.floor(gap / CFG.offlineStepMs));
         const done = [];
+        /* 离线只照料、只忙他自己那角，绝不收你地里的东西：
+           不然挂机回来会看到菜地一片空，像被刷新过 */
         for (let i = 0; i < rounds; i++) {
             if (Math.random() > CFG.offlineChance) continue;
             let ok = false;
-            if (readyCells().length && Math.random() < CFG.taHarvestChance) ok = taHarvestOne(true);
-            else ok = taCareOne(true);
+            if (Math.random() < 0.5) ok = heHarvestCorner();
+            if (!ok) ok = taCareOne(true);
             if (ok && S.log[0]) done.push(S.log[0].text);
         }
         save();
