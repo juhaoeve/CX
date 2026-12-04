@@ -507,6 +507,7 @@
     /* 摸鱼这条流水账放共享层：一张表，每条写清是谁。
        这样几个梦角共用「他的手机」时不会串台，也能看出谁在走神 */
     const FISH_STORE = 'fishLog';
+    let fishMem = [];   // 写不进 localStorage 时先放内存，保证这条记录不丢
 
     function fishKey() {
         try { return CxShared.key(FISH_STORE); } catch (e) { return ''; }
@@ -522,18 +523,33 @@
 
     function fishAll() {
         const key = fishKey();
-        if (!key) return [];
+        if (!key && !fishMem.length) return [];
         let list = [];
         try { list = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (e) { list = []; }
-        if (!Array.isArray(list)) return [];
-        return list.filter(f => f && f.ts && f.text);
+        if (!Array.isArray(list)) list = [];
+        /* 内存里那几条（写存储失败时留下的）也算数，按 id 去重 */
+        if (fishMem.length) {
+            const have = {};
+            list.forEach(f => { if (f && f.id) have[String(f.id)] = 1; });
+            fishMem.forEach(f => { if (f && !have[String(f.id)]) list.push(f); });
+        }
+        return list.filter(f => f && f.ts && String(f.text || '') !== '');
     }
 
     function fishWrite(list) {
         const key = fishKey();
-        if (!key) return;
         list.sort((a, b) => b.ts - a.ts);
-        try { localStorage.setItem(key, JSON.stringify(list.slice(0, FISH_MAX))); } catch (e) { }
+        const cut = list.slice(0, FISH_MAX);
+        if (!key) { fishMem = cut; return false; }
+        try {
+            localStorage.setItem(key, JSON.stringify(cut));
+            fishMem = [];
+            return true;
+        } catch (e) {
+            /* 存储满 / 被禁用：留在内存里，至少这次能看到这条记录 */
+            fishMem = cut;
+            return false;
+        }
     }
 
     /* 老数据是按会话存的，第一次进他的手机时搬进共享表，顺便补上是谁 */
@@ -577,16 +593,23 @@
         const lib = fishLib();
         const text = line || (lib.length ? lib[Math.floor(Math.random() * lib.length)] : '走神了一会儿');
         const list = fishAll();
-        list.unshift({
+        const rec = {
             id: 'f' + Date.now().toString(36) + Math.floor(Math.random() * 900 + 100),
-            text: String(text).slice(0, 120),
+            text: String(text).slice(0, 120) || '走神了一会儿',
             ts: Date.now(),
             sid: c.id || '',
             who: c.name || '他'
-        });
+        };
+        list.unshift(rec);
         fishWrite(list);
+        /* 不管是从哪进来的，只要摸鱼那一屏正开着就立刻刷新 */
+        try {
+            const el = screen && screen.querySelector('#hp-fish');
+            if (el && el.classList.contains('is-on')) renderFish();
+        } catch (e) { }
         if (view === 'fish') renderFish();
-        renderHome();
+        try { renderHome(); } catch (e) { }
+        return rec;
     }
 
     function maybeFish() {
@@ -605,8 +628,8 @@
             if (!S || S.fishOn === false) return;
             if (Math.random() >= p('hpFish', 0.25)) return;
             const me = meChar();
-            addFish('', me);
-            notify('「' + me.name + '」在摸鱼');
+            const rec = addFish('', me);
+            if (rec) notify('「' + rec.who + '」在摸鱼');
         } catch (e) { }
     }
 
@@ -1680,8 +1703,8 @@
             // 摸鱼
             if (e.target.closest('#hp-fish-now')) {
                 const me = meChar();
-                addFish('', me);
-                notify('「' + me.name + '」在摸鱼');
+                const rec = addFish('', me);
+                if (rec) notify('「' + rec.who + '」在摸鱼');
                 return;
             }
             if (e.target.closest('#hp-fish-auto')) {
