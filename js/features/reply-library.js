@@ -385,7 +385,7 @@ function _renderModernToolbar() {
                     <button id="batch-group-btn" class="batch-act-pill ${selectedCount === 0 ? 'batch-act-disabled' : ''}" data-tip="分配分组">
                         ${ICONS.tag} 分组
                     </button>
-                    <button id="batch-score-btn" class="batch-act-pill ${_scoring ? 'batch-act-disabled' : ''}" data-tip="让他给选中的字卡打分">
+                    <button id="batch-score-btn" class="batch-act-pill ${(_scoring || selectedCount === 0) ? 'batch-act-disabled' : ''}" data-tip="让他在选中的字卡里打分">
                         ${ICONS.score} ${_scoring ? '他在看…' : '打分'}
                     </button>
                 ` : ''}
@@ -561,6 +561,9 @@ function _renderModernToolbar() {
             _batchModeActive = true;
             _batchModeTarget = 'custom';
             _batchSelectedIndices.clear();
+            renderReplyLibrary();
+            showNotification('勾选要打分的字卡，再点「打分」', 'info', 2600);
+            return;
         }
         _runCardScore();
     });
@@ -1056,14 +1059,12 @@ function _scoreOneCard() {
 function _runCardScore() {
     if (_scoring) return;
     const pool = customReplies;
-    let indices;
-    if (_batchSelectedIndices.size > 0) {
-        indices = [..._batchSelectedIndices].filter(i => typeof pool[i] === 'string');
-    } else {
-        // 没选就整库打
-        indices = pool.map((_, i) => i);
+    /* 必须先选中字卡，他才有得看 */
+    const indices = [..._batchSelectedIndices].filter(i => typeof pool[i] === 'string');
+    if (indices.length === 0) {
+        showNotification('先选中要打分的字卡', 'info', 2200);
+        return;
     }
-    if (indices.length === 0) return;
 
     _scoring = true;
     _scoringIds = indices;
