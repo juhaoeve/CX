@@ -97,6 +97,10 @@
 
     let S = null;
     let screen = null;
+    let _saveWarned = false;
+    let _idbPending = false;
+    let _hydrating = false;
+    let _pendingSave = false;
 
     function storeKey() {
         try {
@@ -253,11 +257,12 @@
         base.askAt = Number(old.askAt) || 0;
         base.refused = Number(old.refused) || 0;
         base.moneyAskAt = Number(old.moneyAskAt) || 0;
+        base.syncAt = Number(old.syncAt) || 0;
         return base;
     }
 
-    function load() {
-        if (S) return S;
+    function load(force) {
+        if (S && !force) return S;
         const key = storeKey();
         S = freshState();
         /* 会话还没就绪时先给个空的，但那种状态绝不回写（见 save） */
@@ -268,13 +273,100 @@
         } catch (e) {
             S = freshState();
         }
+        S.syncAt = Number(S.syncAt) || 0;
+        beginHydrate();
         return S;
+    }
+
+    /* 读盘之后再去 IndexedDB 核对一遍（localStorage 满时农场只存在那边）。
+       核完之前先别写盘，否则会用这份旧快照把大仓库里新的那份盖掉 */
+    function beginHydrate() {
+        if (_hydrating) return;
+        _hydrating = true;
+        _pendingSave = false;
+        idbPull().then(function (adopted) {
+            _hydrating = false;
+            var need = _pendingSave;
+            _pendingSave = false;
+            if (need && !adopted) save();
+        });
     }
 
     function save() {
         const key = storeKey();
-        if (!key) return;
-        try { localStorage.setItem(key, JSON.stringify(S)); } catch (e) { }
+        if (!key) return false;
+        if (_hydrating) { _pendingSave = true; return true; }
+        /* 写之前先看盘上有没有更新的版本：别的窗口开着农场时，
+           别拿自己这份旧快照把对方刚种下去的东西盖掉 */
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw) {
+                const diskAt = Number((JSON.parse(raw) || {}).syncAt) || 0;
+                const mineAt = Number(S && S.syncAt) || 0;
+                if (diskAt > mineAt) { pullRemote(); return false; }
+            }
+        } catch (e) { }
+        S.syncAt = Date.now();
+        try {
+            localStorage.setItem(key, JSON.stringify(S));
+            return true;
+        } catch (e) {
+            /* localStorage 满了（聊天记录挤爆了 5MB）：农场整份改存 IndexedDB，
+               不然这次种下去的东西刷新就没了 */
+            _idbPending = true;
+            idbSet(JSON.parse(JSON.stringify(S)));
+            if (!_saveWarned) {
+                _saveWarned = true;
+                notify('浏览器存储满了，农场先存到大仓库里');
+            }
+            return true;
+        }
+    }
+
+    /* ---------- localStorage 满时的兜底：IndexedDB ---------- */
+    function idbKeyOf() {
+        const k = storeKey();
+        return k ? k + '_idb' : '';
+    }
+
+    function idbSet(data) {
+        const k = idbKeyOf();
+        if (!k || typeof localforage === 'undefined') return;
+        try { localforage.setItem(k, data); } catch (e) { }
+    }
+
+    async function idbPull() {
+        const k = idbKeyOf();
+        if (!k || typeof localforage === 'undefined') return false;
+        let data = null;
+        try { data = await localforage.getItem(k); } catch (e) { return false; }
+        if (!data || !data.syncAt) return false;
+        const idbAt = Number(data.syncAt) || 0;
+        const mineAt = Number(S && S.syncAt) || 0;
+        if (idbAt > mineAt) {
+            S = migrate(data);
+            S.syncAt = idbAt;
+            if (screen && !screen.classList.contains('fm-hidden')) render(true);
+            return true;
+        }
+        return false;
+    }
+
+    /* 盘上那份比自己新，就换成盘上那份（多窗口同步） */
+    function pullRemote() {
+        const key = storeKey();
+        if (!key) return false;
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw) {
+                const data = JSON.parse(raw);
+                const diskAt = Number(data && data.syncAt) || 0;
+                const mineAt = Number(S && S.syncAt) || 0;
+                if (diskAt > mineAt) { S = migrate(data); S.syncAt = diskAt; return true; }
+            }
+        } catch (e) { }
+        if (_idbPending) idbPull();
+        return false;
     }
 
     function addLog(text) {
@@ -582,6 +674,8 @@
 
     function taTick() {
         load();
+        /* 先对齐别的窗口，再动手，免得两边各拿一份旧快照互相覆盖 */
+        if (pullRemote()) render(true);
         let acted = false;
         if (Math.random() < 0.5 && heHarvestCorner()) acted = true;
         if (readyCells().length && Math.random() < CFG.taHarvestChance) acted = taHarvestOne(false) || acted;
@@ -922,10 +1016,8 @@
         return keys.map(k => ({ name: k, count: Number(S.stock[k]), price: sellOf(k) }));
     }
 
-    /* ---------- TA 自己在农场买点东西 ---------- */
-    function heBuySomething() {
-        pickHelper();
-        load();
+    /* 真动手的那一下：只改内存，返回要说的一句 */
+    function _heBuyOnce() {
         const t = Date.now();
         const opts = [];
         if (S.feed < 4) opts.push('feed');
@@ -933,7 +1025,7 @@
         if (emptyCellSpots().length) opts.push('seed');
         const freeBarn = S.barns.findIndex((b) => b.slots.some((a) => !a.kind));
         if (freeBarn >= 0) opts.push('animal');
-        if (!opts.length) return false;
+        if (!opts.length) return '';
 
         const pick = opts[Math.floor(Math.random() * opts.length)];
         let line = '';
@@ -976,9 +1068,21 @@
         }
 
         addLog(line);
-        save();
-        notify(line);
-        return true;
+        return line;
+    }
+
+    function heBuySomething() {
+        pickHelper();
+        /* 存进去了才算真发生：写盘失败就对齐盘上那份重来一次，
+           绝不出现“提示说种下了、地里却没有” */
+        for (let attempt = 0; attempt < 2; attempt++) {
+            load();
+            pullRemote();
+            const line = _heBuyOnce();
+            if (!line) return false;
+            if (save()) { notify(line); return true; }
+        }
+        return false;
     }
 
     /* ---------- 金币：自己投 / 让他给 ---------- */
@@ -2158,6 +2262,7 @@ ${shapes[kind] || ''}
         /* 每次进来都重新读盘：启动期 SESSION_ID 还没就绪，早读会读到空档 */
         S = null;
         load();
+        idbPull();
         buildShell();
         const done = settleOffline();
         if (done.length) notify(done[0]);
@@ -2182,6 +2287,14 @@ ${shapes[kind] || ''}
             if (!screen || screen.classList.contains('fm-hidden')) return;
             taTick();
         }, CFG.taOnlineTickMs);
+
+        /* 切回来的时候跟盘上对一次，免得看到的是别的窗口留下的旧画面 */
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            if (!screen || screen.classList.contains('fm-hidden')) return;
+            load();
+            if (pullRemote()) render(true);
+        });
     }
 
     if (document.readyState === 'loading') {
