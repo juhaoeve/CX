@@ -18,6 +18,7 @@
         cuteChance: 0.6,       // 撒娇的成功率（把我头上的牌收回去）
         forgiveChance: 0.6,    // 我求饶，TA 松口的概率
         taBegChance: 0.45,     // TA 头上挂了牌之后，主动求饶的概率
+        taSoftenChance: 0.2,   // 我头上的牌，TA 过一阵自己收回去的概率
         banSeconds: 30
     };
     if (window.BindProb) window.BindProb(CFG, {
@@ -27,7 +28,8 @@
         apologizeChance: 'ycApologize',
         cuteChance: 'ycCute',
         forgiveChance: 'ycForgive',
-        taBegChance: 'ycTaBeg'
+        taBegChance: 'ycTaBeg',
+        taSoftenChance: 'ycTaSoften'
     });
 
     const MAX_CARDS = 3;
@@ -61,6 +63,7 @@
             banTaUntil: 0,         // TA 的字卡被禁到什么时候
             banMeUntil: 0,         // 我的字卡被禁到什么时候
             refillAt: 0,           // 上次补牌结算时间
+            softenAt: 0,           // TA 下次考虑自己收牌的时间
             day: ''                // 上次重置是哪一天
         };
     }
@@ -130,6 +133,28 @@
     }
 
     function now() { return Date.now(); }
+
+    /* 他多久之后才考虑自己收牌：75—135 秒 */
+    function softenDelay() { return 75000 + Math.random() * 60000; }
+
+    /* 我头上刚多了一张牌，给他排一次「要不要自己收」 */
+    function scheduleSoften(st) {
+        if (!st) { try { st = getState(); } catch (e) { return; } }
+        st.softenAt = now() + softenDelay();
+        save();
+    }
+
+    /* 他自己把牌收回去：一次收一张 */
+    function taSoften() {
+        const st = getState();
+        if (st.onMe <= 0) { st.softenAt = 0; save(); return; }
+        st.onMe = Math.max(0, st.onMe - 1);
+        st.softenAt = st.onMe > 0 ? now() + softenDelay() : 0;
+        save();
+        addSys(`「${partnerName()}」把刚才那张黄牌收了回去（你头上 ${st.onMe}/${MAX_CARDS}）`);
+        refresh();
+        setTimeout(() => taSay(cardLine() || '牌我收回来了，下不为例。'), 700);
+    }
 
     /* ---------- 对外：字卡是否被禁 ---------- */
     function taBlockedMs() {
@@ -236,6 +261,7 @@
                 st.taLeft = Math.max(0, st.taLeft - 1);
                 st.onMe = Math.min(MAX_CARDS, st.onMe + 1);
                 save();
+                scheduleSoften(st);
                 addSys(`「${partnerName()}」也甩了一张黄牌给你（你头上 ${st.onMe}/${MAX_CARDS}）`);
                 refresh();
                 taSay(cardLine() || '你也有份。');
@@ -269,6 +295,7 @@
         setTimeout(() => {
             if (ok) {
                 st.onMe = Math.max(0, st.onMe - 1);
+                st.softenAt = st.onMe > 0 ? now() + softenDelay() : 0;
                 save();
                 addSys(`「${partnerName()}」把你头上的一张黄牌收回去了（你头上 ${st.onMe}/${MAX_CARDS}）`);
                 refresh();
@@ -361,6 +388,7 @@
         if (ok) {
             st.banMeUntil = 0;
             st.onMe = 0;
+            st.softenAt = 0;
             save();
             refresh();
             setTimeout(() => taSay(cardLine() || '这次算了。'), 800);
@@ -394,6 +422,7 @@
         st.taLeft = Math.max(0, st.taLeft - 1);
         st.onMe = Math.min(MAX_CARDS, st.onMe + 1);
         save();
+        scheduleSoften(st);
         setTimeout(() => {
             addSys(`「${partnerName()}」甩了一张黄牌给你（你头上 ${st.onMe}/${MAX_CARDS}）`);
             refresh();
@@ -500,6 +529,22 @@
         settle();
         const st = getState();
         let dirty = false;
+        /* 我头上的牌，过一阵他有可能会自己收回去（禁言期间先不动） */
+        if (st.onMe > 0 && !(Number(st.banMeUntil) > now())) {
+            if (!Number(st.softenAt)) { st.softenAt = now() + softenDelay(); dirty = true; }
+            else if (now() >= Number(st.softenAt)) {
+                if (Math.random() < CFG.taSoftenChance) {
+                    dirty = true;
+                    taSoften();
+                } else {
+                    st.softenAt = now() + softenDelay();
+                    dirty = true;
+                }
+            }
+        } else if (st.onMe <= 0 && Number(st.softenAt)) {
+            st.softenAt = 0;
+            dirty = true;
+        }
         if (Number(st.banTaUntil) > 0 && Number(st.banTaUntil) <= now()) {
             st.banTaUntil = 0;
             dirty = true;
