@@ -576,9 +576,38 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         sendCallEvent('fa-video', '视频通话已结束', fmt(dur));
     }
 
+    /* ---------- 他自己挂电话 ---------- */
+    const HANGUP_LINES = [
+        '有点事，先挂了。',
+        '信号不太好，等会儿再打给你。',
+        '我先去忙了，回头说。',
+        '手机快没电了，先这样。',
+        '有人敲门，等下。',
+        '先挂了啊，晚点找你。'
+    ];
+
+    function scheduleTaHangup() {
+        clearTimeout(S.hangupTimer);
+        if (!S.active) return;
+        /* 连接后 25—45 秒先想一次，没挂就再等一轮 */
+        S.hangupTimer = setTimeout(() => {
+            if (!S.active || !S.startTime) return;
+            const chance = (typeof window.prob === 'function') ? window.prob('callHangup', 0.2) : 0.2;
+            if (Math.random() < chance) { taHangup(); return; }
+            scheduleTaHangup();
+        }, 25000 + Math.random() * 20000);
+    }
+
+    function taHangup() {
+        if (!S.active) return;
+        const reason = HANGUP_LINES[Math.floor(Math.random() * HANGUP_LINES.length)];
+        endCall({ byPartner: true, reason: reason });
+    }
+
     function startCall(isPartner) {
         if (!S.enabled) return;
         S.active = true; S.startTime = null; S.elapsed = 0;
+        clearTimeout(S.hangupTimer);
         S.minimized = false; S.isPartnerCall = !!isPartner; S.immersive = false;
         document.getElementById('call-window')?.classList.remove('immersive');
 
@@ -627,16 +656,19 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
                 if (conn) conn.classList.remove('visible');
                 if (body) body.style.display = '';
                 tick();
+                scheduleTaHangup();
             }, 1400 + Math.random() * 1400);
         }
     }
 
-    function endCall() {
+    function endCall(opts) {
         if (!S.active) return;
+        const byPartner = !!(opts && opts.byPartner === true);
+        const reason = (opts && opts.reason) || '';
         const dur = S.elapsed;
         S.active = false; S.startTime = null;
         cancelAnimationFrame(S.timerRAF);
-        clearTimeout(S.connectingTimer); clearTimeout(S.incomingTimer);
+        clearTimeout(S.connectingTimer); clearTimeout(S.incomingTimer); clearTimeout(S.hangupTimer);
 
         ['call-window','call-mini-pill','call-incoming-overlay'].forEach(id => {
             const e = document.getElementById(id);
@@ -652,6 +684,13 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
 
         localStorage.setItem(KEY_POS,  JSON.stringify(S.pos));
         localStorage.setItem(KEY_SIZE, JSON.stringify(S.size));
+        if (byPartner) {
+            /* 是他挂的：文案写得像电话那头的动静，不用「你挂断」那一套 */
+            if (dur >= 2000) sendCallEvent('fa-phone-slash', `${getName()}挂断了通话`, fmt(dur));
+            if (typeof showNotification === 'function')
+                showNotification(reason ? `「${getName()}」挂断了通话 · ${reason}` : `「${getName()}」挂断了通话`, 'info', 3500);
+            return;
+        }
         sendCallMsg(dur);
         if (typeof showNotification === 'function' && dur > 1500)
             showNotification(`通话结束 · ${fmt(dur)}`, 'info', 3000);
