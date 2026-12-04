@@ -1046,42 +1046,11 @@ function _batchToggleDisable() {
     renderReplyLibrary();
 }
 
-/* ===== 他给字卡打分 ===== */
-function _scoreNormalize(s) {
-    return String(s || '').replace(/\s+/g, '').toLowerCase();
-}
-
-/* 单张打分：1—5，0.5 一档 */
-function _scoreOneCard(raw, dupFreq) {
-    const text = String(raw || '');
-    const main = text.split('|')[0].trim();
-    const len = main.length;
-    let s = 3;
-
-    if (len === 0) return 1;
-    if (len <= 2) s -= 1.5;
-    else if (len <= 4) s -= 0.6;
-    else if (len > 60) s -= 1.5;
-    else if (len > 40) s -= 0.5;
-
-    if (/[，、]$/.test(main)) s -= 0.3;
-    if (/([？！?!!~～])\1/.test(main)) s -= 0.3;
-    if (text.includes('|')) s += 0.3;
-
-    if (/(您好|在吗|呵呵|亲|尊敬的)/.test(main)) s -= 0.8;
-    if (/(算了|随便|不知道|无聊)/.test(main)) s -= 0.3;
-
-    const dup = dupFreq[_scoreNormalize(text)] || 1;
-    if (dup > 1) s -= 1.6;
-    if (dup > 2) s -= 0.6;
-
-    // 同一个他，偏好稳定：按文本取一个固定的小抖动
-    let h = 0;
-    for (let i = 0; i < main.length; i++) h = (h * 31 + main.charCodeAt(i)) % 9973;
-    s += (h % 9) / 9 * 0.8 - 0.4;
-
-    s = Math.max(1, Math.min(5, Math.round(s * 2) / 2));
-    return s;
+/* ===== 他给字卡打分（随机，无规则） ===== */
+/* 单张打分：1—5，0.5 一档，全凭他当时的心情 */
+function _scoreOneCard() {
+    const s = 1 + Math.random() * 4;
+    return Math.round(s * 2) / 2;
 }
 
 function _runCardScore() {
@@ -1117,16 +1086,10 @@ function _finishCardScore() {
     _scoringIds = [];
     if (indices.length === 0) { renderReplyLibrary(); return; }
 
-    const dupFreq = {};
-    pool.forEach(t => {
-        const k = _scoreNormalize(t);
-        dupFreq[k] = (dupFreq[k] || 0) + 1;
-    });
-
     _cardScores = new Map();
     let keep = 0;
     indices.forEach(i => {
-        const sc = _scoreOneCard(pool[i], dupFreq);
+        const sc = _scoreOneCard();
         _cardScores.set(i, sc);
         if (sc >= 3) keep++;
     });
