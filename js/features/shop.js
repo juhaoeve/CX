@@ -37,6 +37,17 @@
         noteChance: 0.85
     };
 
+    /* 他自己给自己下单 */
+    const TA_SELF = {
+        bootDelayMin: 120000,
+        bootDelayMax: 300000,
+        bootChance: 0.35,
+        tickMs: 8 * 60 * 1000,
+        tickChance: 0.12,
+        cooldown: 60 * 60 * 1000
+    };
+    if (window.BindProb) window.BindProb(TA_SELF, { tickChance: 'shopSelfTick' });
+
     /* 他翻你购物车、替你清购物车 */
     const TA_CART = {
         tickMs: 3 * 60 * 1000,
@@ -355,7 +366,7 @@
                 <div class="sh-orders-list">
                     ${list.map((o, i) => `<div class="sh-order-row" data-idx="${i}">
                         <b>${o.name}</b>
-                        <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : o.pay === 'gift' ? '送他的' : o.pay === 'fromTa' ? '他送的' : '亲密付'}</span>
+                        <span class="sh-order-pay ${o.pay}">${o.pay === 'self' ? '自己付' : o.pay === 'him' ? '他付的' : o.pay === 'gift' ? '送他的' : o.pay === 'fromTa' ? '他送的' : o.pay === 'taSelf' ? '他自己买的' : '亲密付'}</span>
                         <em>${money(o.price)}</em>
                     </div>`).join('')}
                 </div>` : '';
@@ -912,14 +923,67 @@
         return g;
     }
 
-    function bootTaBuy() {
-        setTimeout(() => {
+    function bootTaBuy() {        setTimeout(() => {
             if (Math.random() < TA_BUY.bootChance) taBuy(false);
         }, TA_BUY.bootDelayMin + Math.random() * (TA_BUY.bootDelayMax - TA_BUY.bootDelayMin));
         setInterval(() => {
             if (Math.random() > TA_BUY.tickChance) return;
             taBuy(false);
         }, TA_BUY.tickMs);
+    }
+
+    /* ---------- 他自己买东西 ---------- */
+    function taSelfMetaKey() {
+        try { return getStorageKey('taSelfMeta'); } catch (e) { return 'taSelfMeta'; }
+    }
+
+    function taSelfMeta() {
+        try { return JSON.parse(localStorage.getItem(taSelfMetaKey()) || '{}') || {}; } catch (e) { return {}; }
+    }
+
+    function saveTaSelfMeta(m) {
+        try { localStorage.setItem(taSelfMetaKey(), JSON.stringify(m)); } catch (e) { }
+    }
+
+    function taSelfBuy(force) {
+        load();
+        const m = taSelfMeta();
+        if (!force && Date.now() - Number(m.last || 0) < TA_SELF.cooldown) return null;
+        const g = pickAffordable();
+        if (!g) return null;
+        const b = bal();
+        if (b.ta < g.price) return null;
+
+        if (window.WalletFeature && window.WalletFeature.adjust) window.WalletFeature.adjust('ta', -g.price);
+        load();
+        S.orders.unshift({
+            id: 'o' + Date.now().toString(36),
+            name: g.name,
+            price: g.price,
+            pay: 'taSelf',
+            time: Date.now()
+        });
+        S.orders = S.orders.slice(0, 20);
+        save();
+        m.last = Date.now();
+        m.count = Number(m.count || 0) + 1;
+        saveTaSelfMeta(m);
+
+        /* 三成情况他闷着不说，买了就买了 */
+        if (Math.random() >= 0.3) taSays('我买了个' + g.name + '。');
+        toast('他自己买了 ' + g.name);
+        if (screen && !screen.classList.contains('sh-hidden')) render();
+        return g;
+    }
+
+    function bootTaSelf() {
+        setTimeout(() => {
+            if (Math.random() < TA_SELF.bootChance) taSelfBuy(false);
+        }, TA_SELF.bootDelayMin + Math.random() * (TA_SELF.bootDelayMax - TA_SELF.bootDelayMin));
+        setInterval(() => {
+            if (Math.random() > TA_SELF.tickChance) return;
+            taSelfBuy(false);
+        }, TA_SELF.tickMs);
     }
 
     window.Shop = {
@@ -935,5 +999,6 @@
     window.MarketGoods = GOODS;
 
     bootTaBuy();
+    bootTaSelf();
     bootTaCart();
 })();

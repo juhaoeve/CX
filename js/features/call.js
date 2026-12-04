@@ -577,15 +577,6 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     }
 
     /* ---------- 他自己挂电话 ---------- */
-    const HANGUP_LINES = [
-        '有点事，先挂了。',
-        '信号不太好，等会儿再打给你。',
-        '我先去忙了，回头说。',
-        '手机快没电了，先这样。',
-        '有人敲门，等下。',
-        '先挂了啊，晚点找你。'
-    ];
-
     function scheduleTaHangup() {
         clearTimeout(S.hangupTimer);
         if (!S.active) return;
@@ -600,8 +591,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
 
     function taHangup() {
         if (!S.active) return;
-        const reason = HANGUP_LINES[Math.floor(Math.random() * HANGUP_LINES.length)];
-        endCall({ byPartner: true, reason: reason });
+        endCall({ byPartner: true });
     }
 
     function startCall(isPartner) {
@@ -664,7 +654,6 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     function endCall(opts) {
         if (!S.active) return;
         const byPartner = !!(opts && opts.byPartner === true);
-        const reason = (opts && opts.reason) || '';
         const dur = S.elapsed;
         S.active = false; S.startTime = null;
         cancelAnimationFrame(S.timerRAF);
@@ -685,10 +674,10 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         localStorage.setItem(KEY_POS,  JSON.stringify(S.pos));
         localStorage.setItem(KEY_SIZE, JSON.stringify(S.size));
         if (byPartner) {
-            /* 是他挂的：文案写得像电话那头的动静，不用「你挂断」那一套 */
+            /* 是他挂的：不解释原因，时长照原来的格式写 */
             if (dur >= 2000) sendCallEvent('fa-phone-slash', `${getName()}挂断了通话`, fmt(dur));
             if (typeof showNotification === 'function')
-                showNotification(reason ? `「${getName()}」挂断了通话 · ${reason}` : `「${getName()}」挂断了通话`, 'info', 3500);
+                showNotification(`「${getName()}」挂断了通话 · ${fmt(dur)}`, 'info', 3000);
             return;
         }
         sendCallMsg(dur);

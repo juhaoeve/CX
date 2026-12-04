@@ -34,6 +34,11 @@ function _tabHasGroups(tab) {
 let _batchSelectedIndices = new Set();
 let _batchModeActive = false;
 let _batchModeTarget = 'custom'; // 'custom' or 'stickers' (depends on currentSubTab when batch mode enabled)
+/* 他给字卡打分的结果：索引 → 分数（1—5） */
+let _cardScores = new Map();
+let _scoring = false;        // 他正在看
+let _scoringIds = [];        // 正在看哪几张
+let _scoringTimer = null;
 let _searchVisible = false;
 let _searchQuery = '';
 let _searchDebounceTimer = null;
@@ -57,6 +62,7 @@ const ICONS = {
     plus:     `<svg width="15" height="15" viewBox="0 0 15 15" fill="none"><line x1="7.5" y1="2" x2="7.5" y2="13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><line x1="2" y1="7.5" x2="13" y2="7.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
     close:    `<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
     check:    `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 6l3 3 5-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    score:    `<svg width="15" height="15" viewBox="0 0 15 15" fill="none"><path d="M7.5 1.8l1.8 3.7 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4L1.7 6.1l4-.6L7.5 1.8z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
     trash:    `<svg width="13" height="13" viewBox="0 0 13 13" fill="none"><line x1="2" y1="3" x2="11" y2="3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M4.5 3V2.5a.5.5 0 01.5-.5h3a.5.5 0 01.5.5V3"/><path d="M3.5 3.5l.5 7h5l.5-7" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>`,
     edit:     `<svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M8.5 2l2.5 2.5L4 11.5H1.5V9L8.5 2z" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>`,
     eye:      `<svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 6.5s2-4 5-4 5 4 5 4-2 4-5 4-5-4-5-4z" stroke="currentColor" stroke-width="1.2"/><circle cx="6.5" cy="6.5" r="1.5" fill="currentColor"/></svg>`,
@@ -379,6 +385,19 @@ function _renderModernToolbar() {
                     <button id="batch-group-btn" class="batch-act-pill ${selectedCount === 0 ? 'batch-act-disabled' : ''}" data-tip="分配分组">
                         ${ICONS.tag} 分组
                     </button>
+                    <button id="batch-score-btn" class="batch-act-pill ${_scoring ? 'batch-act-disabled' : ''}" data-tip="让他给选中的字卡打分">
+                        ${ICONS.score} ${_scoring ? '他在看…' : '打分'}
+                    </button>
+                ` : ''}
+                ${(_cardScores.size > 0 && !_scoring) ? `
+                    <button id="batch-score-drop-btn" class="batch-act-pill batch-act-danger" data-tip="删掉他不留的">
+                        ${ICONS.trash} 删掉不留的
+                    </button>
+                ` : ''}
+                ${_scoring ? `
+                    <span style="font-size:11px;color:var(--text-secondary);opacity:0.8;white-space:nowrap;">
+                        他正在看 ${_scoringIds.length} 张…
+                    </span>
                 ` : ''}
                 <button id="batch-disable-btn" class="batch-act-pill ${selectedCount === 0 ? 'batch-act-disabled' : ''}" data-tip="屏蔽/启用">
                     ${ICONS.eyeOff} 屏蔽
@@ -446,6 +465,10 @@ function _renderModernToolbar() {
             <button class="toolbar-icon-btn" id="tb-dedup-btn" title="一键去重">
                 ${ICONS.dedup}
             </button>
+            ${isMainCustom ? `
+            <button class="toolbar-icon-btn ${_scoring ? 'active' : ''}" id="tb-score-btn" title="${_scoring ? '他正在看…' : '让他打分'}">
+                ${ICONS.score}
+            </button>` : ''}
             <div style="flex:1;"></div>
             ${canBatch ? `
             <button class="toolbar-icon-btn ${_batchModeActive ? 'active' : ''}" id="tb-batch-btn" title="${_batchModeActive ? '退出批量' : '批量管理'}">
@@ -527,11 +550,20 @@ function _renderModernToolbar() {
             _batchModeActive = !_batchModeActive;
             _batchModeTarget = isStickersTab ? 'stickers' : 'custom';
             _batchSelectedIndices.clear();
+            if (!_batchModeActive) _cardScores = new Map();
             renderReplyLibrary();
         };
     }
 
     toolbar.querySelector('#tb-dedup-btn')?.addEventListener('click', _runDedup);
+    toolbar.querySelector('#tb-score-btn')?.addEventListener('click', () => {
+        if (!_batchModeActive) {
+            _batchModeActive = true;
+            _batchModeTarget = 'custom';
+            _batchSelectedIndices.clear();
+        }
+        _runCardScore();
+    });
     toolbar.querySelector('#tb-import-btn')?.addEventListener('click', () => document.getElementById('import-replies-input')?.click());
     toolbar.querySelector('#tb-export-btn')?.addEventListener('click', _showExportUI);
 
@@ -562,6 +594,11 @@ function _renderModernToolbar() {
             if (isStickersTab) _batchToggleDisableStickers();
             else _batchToggleDisable();
         });
+        toolbar.querySelector('#batch-score-btn')?.addEventListener('click', () => {
+            if (!isMainCustom) return;
+            _runCardScore();
+        });
+        toolbar.querySelector('#batch-score-drop-btn')?.addEventListener('click', _deleteLowScoreCards);
         toolbar.querySelector('#batch-delete-btn')?.addEventListener('click', () => {
             if (_batchSelectedIndices.size === 0) return;
             if (!confirm(`确定删除选中的 ${_batchSelectedIndices.size} 条？`)) return;
@@ -792,6 +829,25 @@ function _createCard(item, index, disabledSet) {
         ? `<span style="font-size:13px;">${itemParts[0]}</span><span style="font-size:11px;opacity:0.6;display:block;margin-top:1px;">${itemParts[1]}</span>`
         : `<span style="font-size:13px;">${item}</span>`;
 
+    const rawScore = _cardScores.has(index) ? _cardScores.get(index) : null;
+    const scoreNotKeep = rawScore !== null && rawScore < 3;
+    const scoreBadge = rawScore === null ? '' : (() => {
+        const c = scoreNotKeep ? '#9aa0a6' : (rawScore >= 4.5 ? '#3f9c63' : 'var(--accent-color)');
+        const pct = Math.max(4, Math.round(rawScore / 5 * 100));
+        const stars = '★★★★★';
+        const starBase = 'font-size:11px;line-height:1;letter-spacing:1.5px;';
+        return `<span style="
+            display:inline-flex;align-items:center;gap:5px;
+            margin-top:5px;flex-shrink:0;
+        ">
+            <span style="position:relative;display:inline-block;${starBase}">
+                <span style="color:rgba(154,160,166,0.35);">${stars}</span>
+                <span style="position:absolute;left:0;top:0;width:${pct}%;overflow:hidden;white-space:nowrap;color:${c};${starBase}">${stars}</span>
+            </span>
+            ${scoreNotKeep ? `<span style="font-size:10px;color:#9aa0a6;opacity:0.85;">不留</span>` : ''}
+        </span>`;
+    })();
+
     if (_batchModeActive) {
         div.style.cssText = 'cursor:pointer;';
         div.className = 'rl-card' + (isSelected ? ' rl-selected' : '');
@@ -802,9 +858,10 @@ function _createCard(item, index, disabledSet) {
             ">
                 ${isSelected ? `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>` : ''}
             </div>
-            <div style="flex:1;min-width:0;${isDisabled ? 'opacity:0.4;' : ''}">
+            <div style="flex:1;min-width:0;${isDisabled ? 'opacity:0.4;' : ''}${scoreNotKeep ? 'opacity:0.55;' : ''}">
                 ${displayText}
                 ${groupBadge}
+                ${scoreBadge}
             </div>
         `;
         div.addEventListener('click', () => {
@@ -987,6 +1044,116 @@ function _batchToggleDisable() {
     _saveDisabledItemsSet(set);
     _batchSelectedIndices.clear();
     renderReplyLibrary();
+}
+
+/* ===== 他给字卡打分 ===== */
+function _scoreNormalize(s) {
+    return String(s || '').replace(/\s+/g, '').toLowerCase();
+}
+
+/* 单张打分：1—5，0.5 一档 */
+function _scoreOneCard(raw, dupFreq) {
+    const text = String(raw || '');
+    const main = text.split('|')[0].trim();
+    const len = main.length;
+    let s = 3;
+
+    if (len === 0) return 1;
+    if (len <= 2) s -= 1.5;
+    else if (len <= 4) s -= 0.6;
+    else if (len > 60) s -= 1.5;
+    else if (len > 40) s -= 0.5;
+
+    if (/[，、]$/.test(main)) s -= 0.3;
+    if (/([？！?!!~～])\1/.test(main)) s -= 0.3;
+    if (text.includes('|')) s += 0.3;
+
+    if (/(您好|在吗|呵呵|亲|尊敬的)/.test(main)) s -= 0.8;
+    if (/(算了|随便|不知道|无聊)/.test(main)) s -= 0.3;
+
+    const dup = dupFreq[_scoreNormalize(text)] || 1;
+    if (dup > 1) s -= 1.6;
+    if (dup > 2) s -= 0.6;
+
+    // 同一个他，偏好稳定：按文本取一个固定的小抖动
+    let h = 0;
+    for (let i = 0; i < main.length; i++) h = (h * 31 + main.charCodeAt(i)) % 9973;
+    s += (h % 9) / 9 * 0.8 - 0.4;
+
+    s = Math.max(1, Math.min(5, Math.round(s * 2) / 2));
+    return s;
+}
+
+function _runCardScore() {
+    if (_scoring) return;
+    const pool = customReplies;
+    let indices;
+    if (_batchSelectedIndices.size > 0) {
+        indices = [..._batchSelectedIndices].filter(i => typeof pool[i] === 'string');
+    } else {
+        // 没选就整库打
+        indices = pool.map((_, i) => i);
+    }
+    if (indices.length === 0) return;
+
+    _scoring = true;
+    _scoringIds = indices;
+    _cardScores = new Map();   // 重新看，旧分先收起来
+    renderReplyLibrary();
+
+    // 他不是秒看完的：一张一张翻，整体 6 秒起、45 秒封顶
+    const base = Math.min(45000, Math.max(6000, indices.length * 900));
+    const wait = Math.round(base * (0.85 + Math.random() * 0.35));
+    if (_scoringTimer) clearTimeout(_scoringTimer);
+    _scoringTimer = setTimeout(_finishCardScore, wait);
+    showNotification(`他拿着 ${indices.length} 张字卡慢慢看…`, 'info', 2400);
+}
+
+function _finishCardScore() {
+    _scoringTimer = null;
+    const pool = customReplies;
+    const indices = (_scoringIds || []).filter(i => typeof pool[i] === 'string');
+    _scoring = false;
+    _scoringIds = [];
+    if (indices.length === 0) { renderReplyLibrary(); return; }
+
+    const dupFreq = {};
+    pool.forEach(t => {
+        const k = _scoreNormalize(t);
+        dupFreq[k] = (dupFreq[k] || 0) + 1;
+    });
+
+    _cardScores = new Map();
+    let keep = 0;
+    indices.forEach(i => {
+        const sc = _scoreOneCard(pool[i], dupFreq);
+        _cardScores.set(i, sc);
+        if (sc >= 3) keep++;
+    });
+
+    renderReplyLibrary();
+    showNotification(`他看完了 ${indices.length} 张：留 ${keep} 张，不留 ${indices.length - keep} 张`, 'success', 3200);
+}
+
+function _deleteLowScoreCards() {
+    const drop = [..._cardScores.entries()].filter(([, sc]) => sc < 3).map(([i]) => i).sort((a, b) => b - a);
+    if (drop.length === 0) {
+        showNotification('没有要删的，他全留下了', 'info', 2600);
+        return;
+    }
+    if (!confirm(`删掉他不留的 ${drop.length} 张？`)) return;
+    const deletedTexts = drop.map(i => customReplies[i]);
+    drop.forEach(i => customReplies.splice(i, 1));
+    if (window.customReplyGroups) {
+        window.customReplyGroups.forEach(g => {
+            if (g.items) g.items = g.items.filter(t => !deletedTexts.includes(t));
+        });
+    }
+    _cardScores = new Map();
+    _batchSelectedIndices.clear();
+    throttledSaveData();
+    renderReplyLibrary();
+    showNotification(`已删掉 ${drop.length} 张`, 'success');
 }
 
 function _batchToggleDisableStickers() {
