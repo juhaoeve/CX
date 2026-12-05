@@ -135,6 +135,50 @@ function loadMoreHistory() {
 }
 
 
+        /* ---------- 外观类设置：换梦角不换皮 ----------
+           背景、主题、字体、气泡、头像形状这些，全局一套；
+           名字、状态、回复节奏这些属于「这个人」的，仍旧各存各的。 */
+        const SHARED_UI_KEYS = [
+            'isDarkMode', 'colorTheme',
+            'fontSize', 'bubbleStyle',
+            'messageFontFamily', 'messageFontWeight', 'messageLineHeight',
+            'customFontUrl', 'customBubbleCss', 'customGlobalCss',
+            'inChatAvatarEnabled', 'inChatAvatarSize', 'inChatAvatarPosition', 'alwaysShowAvatar',
+            'showPartnerNameInChat',
+            'myAvatarFrame', 'partnerAvatarFrame', 'myAvatarShape', 'partnerAvatarShape',
+            'timeFormat', 'bottomCollapseMode', 'emojiMixEnabled', 'musicPlayerEnabled',
+            'soundEnabled', 'soundVolume', 'customSoundUrl',
+            'mySendSoundPreset', 'mySendCustomSoundUrl',
+            'partnerMessageSoundPreset', 'partnerMessageCustomSoundUrl',
+            'myPokeSoundPreset', 'myPokeCustomSoundUrl',
+            'partnerPokeSoundPreset', 'partnerPokeCustomSoundUrl'
+        ];
+        const SHARED_UI_KEY = APP_PREFIX + 'SHARED_uiSettings';
+        /* 这两个以前按会话存，现在也收进共享层 */
+        const SHARED_STORE_KEYS = ['chatBackground', 'backgroundGallery'];
+
+        function readSharedUi() {
+            try { return JSON.parse(localStorage.getItem(SHARED_UI_KEY) || 'null'); } catch (e) { return null; }
+        }
+
+        /* 进站时：共享层有值就以它为准；头一次没有，就拿当前这个人正在用的这套当模板 */
+        function applySharedUi() {
+            const raw = readSharedUi();
+            if (raw && typeof raw === 'object') {
+                SHARED_UI_KEYS.forEach(k => {
+                    if (Object.prototype.hasOwnProperty.call(raw, k)) settings[k] = raw[k];
+                });
+                return;
+            }
+            persistSharedUi();
+        }
+
+        function persistSharedUi() {
+            const out = {};
+            SHARED_UI_KEYS.forEach(k => { if (settings && settings[k] !== undefined) out[k] = settings[k]; });
+            try { localStorage.setItem(SHARED_UI_KEY, JSON.stringify(out)); } catch (e) { }
+        }
+
         function getDefaultSettings() {
             return {
                 partnerName: "梦角",
@@ -315,7 +359,7 @@ const loadData = async () => {
 
         const savedSettings = getVal(0);
         const savedMessages = getVal(1);
-        const savedBgGallery = getVal(2);
+        let savedBgGallery = getVal(2);
         const savedCustomReplies = getVal(3);
         const savedPokes = getVal(4);
         const savedStatuses = getVal(5);
@@ -324,7 +368,7 @@ const loadData = async () => {
         const savedAnniversaries = getVal(8);
         const savedStickers = getVal(9);
         const savedCustomThemes = getVal(10);
-        const savedChatBg = getVal(11);
+        let savedChatBg = getVal(11);
         const partnerAvatarSrc = getVal(12);
         const myAvatarSrc = getVal(13);
         const savedPartnerPersonas = getVal(14);
@@ -337,7 +381,30 @@ const loadData = async () => {
         const savedMoods = getVal(21);
         const savedFishing = getVal(22);
 
+        /* 聊天背景 / 背景图库改成全局共用：头一次进来先把这个会话老的搬过去，
+           不然换个人背景就空了，看着像被清了 */
+        if (!savedChatBg) {
+            try {
+                const oldBg = await localforage.getItem(`${APP_PREFIX}${SESSION_ID}_chatBackground`);
+                if (oldBg) {
+                    await localforage.setItem(getStorageKey('chatBackground'), oldBg);
+                    savedChatBg = oldBg;
+                }
+            } catch (e) { }
+        }
+        if (!savedBgGallery) {
+            try {
+                const oldGal = await localforage.getItem(`${APP_PREFIX}${SESSION_ID}_backgroundGallery`);
+                if (oldGal && oldGal.length) {
+                    await localforage.setItem(getStorageKey('backgroundGallery'), oldGal);
+                    savedBgGallery = oldGal;
+                }
+            } catch (e) { }
+        }
+
         if (savedSettings) Object.assign(settings, savedSettings);
+        /* 再把共享的那套外观盖上去：切人只换名字和头像 */
+        try { applySharedUi(); } catch (e) { console.warn('共享外观读取失败', e); }
 
         /* 他那边的时间：第一次进来定一个（跟本地至少差 2 小时），之后一直用这一个 */
         if (!(typeof settings.partnerOffset === 'number' && isFinite(settings.partnerOffset))) {
@@ -606,6 +673,8 @@ const saveData = async () => {
         console.warn('[saveData] 正在切换会话，跳过本次保存');
         return;
     }
+    /* 外观同步到共享层，别的梦角下次进来也是这一套 */
+    try { persistSharedUi(); } catch (e) { }
 
     const promises = [
         { key: 'chatSettings',           val: () => localforage.setItem(getStorageKey('chatSettings'), settings) },
@@ -1065,7 +1134,10 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         avatarDiv.style.marginTop = settings.inChatAvatarCustomOffset + 'px';
     }
 
-    const groupMember = (msg.sender !== 'user' && typeof getGroupMemberForMessage === 'function') ? getGroupMemberForMessage(msg.id) : null;
+    const groupMember = (msg.sender !== 'user')
+        ? ((window.GroupRoles && typeof window.GroupRoles.memberOfMessage === 'function' ? window.GroupRoles.memberOfMessage(msg) : null)
+            || (typeof getGroupMemberForMessage === 'function' ? getGroupMemberForMessage(msg.id) : null))
+        : null;
 
     if (settings.inChatAvatarEnabled) {
         const isSameSenderGroup = groupMember && lastSenderRef.current === 'group_' + (groupMember ? groupMember.name : '');
@@ -1371,6 +1443,17 @@ const addMessage = (message) => {
     if (window.TalkGate && typeof window.TalkGate.shouldDrop === 'function' && window.TalkGate.shouldDrop(message)) return;
     if (!(message.timestamp instanceof Date)) message.timestamp = new Date(message.timestamp);
 
+    /* 群聊：他说的每句话都落到群里具体的某个人身上，头像、名字、后续语气都跟着这个人 */
+    if (message && message.sender && message.sender !== 'user' && message.sender !== 'system'
+        && (!message.type || message.type === 'normal')
+        && !message.groupSid && !message.groupName
+        && window.GroupRoles && typeof window.GroupRoles.on === 'function' && window.GroupRoles.on()) {
+        try {
+            const sp = window.GroupRoles.pickSpeaker();
+            if (sp) { message.sender = sp.name; message.groupSid = sp.sid || null; message.groupName = sp.name; }
+        } catch (e) { }
+    }
+
     /* 他的话按 hpMood 掷一个情绪词挂在气泡右下（回复库 → 情绪 管开关和词表） */
     if (message.sender && message.sender !== 'user'
         && (!message.type || message.type === 'normal')
@@ -1433,7 +1516,10 @@ const addMessage = (message) => {
     // --- Append new message ---
     let lastSenderRef = { current: null };
     if (prevMsg) {
-        const prevGroupMember = (prevMsg.sender !== 'user' && typeof getGroupMemberForMessage === 'function') ? getGroupMemberForMessage(prevMsg.id) : null;
+        const prevGroupMember = (prevMsg.sender !== 'user')
+            ? ((window.GroupRoles && typeof window.GroupRoles.memberOfMessage === 'function' ? window.GroupRoles.memberOfMessage(prevMsg) : null)
+                || (typeof getGroupMemberForMessage === 'function' ? getGroupMemberForMessage(prevMsg.id) : null))
+            : null;
         lastSenderRef.current = prevGroupMember ? ('group_' + prevGroupMember.name) : prevMsg.sender;
     }
     
@@ -1859,10 +1945,18 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
             }
 
             const _p = function (k, d) { return typeof window.prob === 'function' ? window.prob(k, d) : d; };
+            /* 群聊：先说清这句话是谁说的，字卡也跟着这个人自己的库走 */
+            let _groupSpeaker = null;
+            try { if (window.GroupRoles) _groupSpeaker = window.GroupRoles.pickSpeaker(); } catch (e) { }
+            const _ownPool = (_groupSpeaker && _groupSpeaker.pool && _groupSpeaker.pool.length) ? _groupSpeaker.pool : null;
+            const _senderName = _groupSpeaker ? _groupSpeaker.name : (settings.partnerName || '对方');
+            const _senderStamp = _groupSpeaker
+                ? { groupSid: _groupSpeaker.sid || null, groupName: _groupSpeaker.name }
+                : {};
             const replyCount = Math.random() < _p('chatExtra', 0.25)
                 ? (Math.random() < _p('chatThird', 0.05) ? 3 : 2)
                 : 1;
-            if (!customReplies || customReplies.length === 0) {
+            if (!_ownPool && (!customReplies || customReplies.length === 0)) {
                 showNotification('回复库为空，请先到「自定义回复」中添加内容', 'info', 3500);
                 return;
             }
@@ -1876,7 +1970,7 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
             (window.customReplyGroups || []).forEach(g => {
                 if (g.disabled && Array.isArray(g.items)) g.items.forEach(item => disabledGroupItemsOnce.add(item));
             });
-            const replyPoolOnce = customReplies
+            const replyPoolOnce = (_ownPool || customReplies)
                 .filter(r => !disabledItemsOnce.has(r) && !disabledGroupItemsOnce.has(r))
                 .map(r => String(r || '').trim())
                 .filter(Boolean);
@@ -1934,7 +2028,7 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
 
                     addMessage({
                         id: Date.now() + i,
-                        sender: settings.partnerName || '对方',
+                        sender: _senderName,
                         text: finalText,
                         timestamp: new Date(),
                         status: 'received',
@@ -1943,10 +2037,11 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                         replyTo: (i === 0 && recentUserMsgs.length > 0 && Math.random() < _p('chatQuote', 0.3))
                             ? (function(){ const m = recentUserMsgs[Math.floor(Math.random() * recentUserMsgs.length)]; return { id: m.id, text: m.text, sender: m.sender }; })()
                             : null,
+                        ..._senderStamp,
                         type: 'normal'
                     });
                     if (typeof window._sendPartnerNotification === 'function') {
-                        window._sendPartnerNotification(settings.partnerName || '对方', finalText);
+                        window._sendPartnerNotification(_senderName, finalText);
                     }
                     playSound('message');
 
@@ -1955,19 +2050,20 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                         setTimeout(() => {
                             addMessage({
                                 id: Date.now() + i + 2000,
-                                sender: settings.partnerName || '对方',
+                                sender: _senderName,
                                 text: '',
                                 timestamp: new Date(),
                                 image: randomSticker,
                                 status: 'received',
                                 favorited: false,
                                 note: null,
+                                ..._senderStamp,
                                 type: 'normal',
                                 sticker: true
                             });
                             playSound('message');
                             if (typeof window._sendPartnerNotification === 'function') {
-                                window._sendPartnerNotification(settings.partnerName || '对方', '[表情]');
+                                window._sendPartnerNotification(_senderName, '[表情]');
                             }
                         }, 400 + Math.random() * 600);
                     }
@@ -1976,12 +2072,13 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                         setTimeout(() => {
                             addMessage({
                                 id: Date.now() + i + 1000,
-                                sender: settings.partnerName || '对方',
+                                sender: _senderName,
                                 text: separateEmoji,
                                 timestamp: new Date(),
                                 status: 'received',
                                 favorited: false,
                                 note: null,
+                                ..._senderStamp,
                                 type: 'normal'
                             });
                             playSound('message');
@@ -2474,9 +2571,11 @@ function showModal(modalElement, focusElement = null) {
                 console.error('[getStorageKey] SESSION_ID 尚未初始化，拒绝生成存储键:', baseKey);
                 throw new Error('SESSION_ID 未初始化，存储操作已中止');
             }
+            if (SHARED_STORE_KEYS.indexOf(baseKey) >= 0) {
+                return `${APP_PREFIX}SHARED_${baseKey}`;
+            }
             return `${APP_PREFIX}${SESSION_ID}_${baseKey}`;
         }
-
         async function migrateData() {
             const isMigrated = await localforage.getItem(APP_PREFIX + 'MIGRATION_V2_DONE');
             if (isMigrated) return;
