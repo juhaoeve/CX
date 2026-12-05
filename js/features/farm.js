@@ -288,7 +288,9 @@
             _hydrating = false;
             var need = _pendingSave;
             _pendingSave = false;
-            if (need && !adopted) save();
+            /* 大仓库里那份更新（localStorage 写失败过 / 被清过）：
+               换成它，并且顺手补写回 localStorage，下回打开就快 */
+            if (need || adopted) save();
         });
     }
 
@@ -307,14 +309,15 @@
             }
         } catch (e) { }
         S.syncAt = Date.now();
+        const raw = JSON.stringify(S);
+        /* 每次都往 IndexedDB 也存一份：手机浏览器存储满了的时候，
+           localStorage 会静默写失败，靠这份把种下去的东西留住 */
+        _idbPending = true;
+        idbSet(JSON.parse(raw));
         try {
-            localStorage.setItem(key, JSON.stringify(S));
+            localStorage.setItem(key, raw);
             return true;
         } catch (e) {
-            /* localStorage 满了（聊天记录挤爆了 5MB）：农场整份改存 IndexedDB，
-               不然这次种下去的东西刷新就没了 */
-            _idbPending = true;
-            idbSet(JSON.parse(JSON.stringify(S)));
             if (!_saveWarned) {
                 _saveWarned = true;
                 notify('浏览器存储满了，农场先存到大仓库里');
