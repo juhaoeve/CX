@@ -77,6 +77,8 @@
         const list = pool();
         if (list.length) {
             const t = list[Math.floor(Math.random() * list.length)];
+            // 记一次使用：回复库里每张字卡右下角的次数就是这里累加的
+            try { if (window.CardUse) window.CardUse.add(t); } catch (e) { }
             const lim = maxLen || 60;
             return t.length > lim ? t.slice(0, lim) + '…' : t;
         }
