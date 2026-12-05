@@ -152,6 +152,16 @@ const ICONS = {
         .rl-page-btn:disabled { opacity:0.3;cursor:default; }
         .rl-page-info { font-size:11.5px;color:var(--text-secondary);letter-spacing:0.2px; }
         .rl-page-info strong { color:var(--text-primary);font-weight:700; }
+        /* 字卡右下角使用次数 */
+        .rl-card.rl-card-col { flex-direction:column;align-items:stretch;padding-bottom:8px; }
+        .rl-card-main { display:flex;align-items:flex-start;width:100%;min-width:0; }
+        .rl-use-row { display:flex;justify-content:flex-end;align-items:center;margin-top:2px; }
+        .rl-use-cnt {
+            font-size:10px;line-height:1;letter-spacing:0.2px;white-space:nowrap;
+            color:var(--text-secondary);opacity:0.6;
+        }
+        .rl-use-cnt b { font-weight:600;font-size:10.5px; }
+        .rl-use-cnt.zero { opacity:0.26; }
     `;
     (document.head || document.documentElement).appendChild(s);
 })();
@@ -642,6 +652,7 @@ function _renderModernToolbar() {
                 showNotification(`已删除 ${indices.length} 个贴纸`, 'success');
             } else {
                 const deletedTexts = indices.map(i => customReplies[i]);
+                if (window.CardUse) window.CardUse.forget(deletedTexts);
                 indices.forEach(i => customReplies.splice(i, 1));
                 if (customReplyGroups) {
                     customReplyGroups.forEach(g => {
@@ -850,7 +861,7 @@ function _renderCardList(container, itemsWithIdx, disabledSet) {
 
 function _createCard(item, index, disabledSet) {
     const div = document.createElement('div');
-    div.className = 'rl-card';
+    div.className = 'rl-card rl-card-col';
     const isDisabled = disabledSet && disabledSet.has(item);
     const isSelected = _batchSelectedIndices.has(index);
 
@@ -894,21 +905,28 @@ function _createCard(item, index, disabledSet) {
         </span>`;
     })();
 
+    /* 右下角：这张字卡被 TA 用过多少次 */
+    const useCount = (window.CardUse && window.CardUse.get) ? window.CardUse.get(item) : 0;
+    const useBadge = `<div class="rl-use-row"><span class="rl-use-cnt${useCount > 0 ? '' : ' zero'}">${useCount > 0 ? '用过 <b>' + useCount + '</b> 次' : '用过 0 次'}</span></div>`;
+
     if (_batchModeActive) {
         div.style.cssText = 'cursor:pointer;';
-        div.className = 'rl-card' + (isSelected ? ' rl-selected' : '');
+        div.className = 'rl-card rl-card-col' + (isSelected ? ' rl-selected' : '');
         div.innerHTML = `
-            <div class="rl-batch-check" style="
-                border:1.5px solid ${isSelected ? 'var(--accent-color)' : 'var(--border-color)'};
-                background:${isSelected ? 'var(--accent-color)' : 'transparent'};
-            ">
-                ${isSelected ? `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>` : ''}
+            <div class="rl-card-main">
+                <div class="rl-batch-check" style="
+                    border:1.5px solid ${isSelected ? 'var(--accent-color)' : 'var(--border-color)'};
+                    background:${isSelected ? 'var(--accent-color)' : 'transparent'};
+                ">
+                    ${isSelected ? `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>` : ''}
+                </div>
+                <div style="flex:1;min-width:0;${isDisabled ? 'opacity:0.4;' : ''}${scoreNotKeep ? 'opacity:0.55;' : ''}">
+                    ${displayText}
+                    ${groupBadge}
+                    ${scoreBadge}
+                </div>
             </div>
-            <div style="flex:1;min-width:0;${isDisabled ? 'opacity:0.4;' : ''}${scoreNotKeep ? 'opacity:0.55;' : ''}">
-                ${displayText}
-                ${groupBadge}
-                ${scoreBadge}
-            </div>
+            ${useBadge}
         `;
         div.addEventListener('click', () => {
             if (_batchSelectedIndices.has(index)) _batchSelectedIndices.delete(index);
@@ -919,24 +937,27 @@ function _createCard(item, index, disabledSet) {
     }
 
     div.innerHTML = `
-        <div style="flex:1;min-width:0;${isDisabled ? 'opacity:0.4;text-decoration:line-through;' : ''}">
-            ${displayText}
-            ${groupBadge}
+        <div class="rl-card-main">
+            <div style="flex:1;min-width:0;${isDisabled ? 'opacity:0.4;text-decoration:line-through;' : ''}">
+                ${displayText}
+                ${groupBadge}
+            </div>
+            <div class="rl-card-actions">
+                <button class="rl-act-btn ${isDisabled ? 'active' : ''}" data-action="disable" title="${isDisabled ? '启用' : '屏蔽'}">
+                    ${isDisabled ? ICONS.eye : ICONS.eyeOff}
+                </button>
+                <button class="rl-act-btn" data-action="tag" title="分组">
+                    ${ICONS.tag}
+                </button>
+                <button class="rl-act-btn" data-action="edit" title="编辑">
+                    ${ICONS.edit}
+                </button>
+                <button class="rl-act-btn danger" data-action="delete" title="删除">
+                    ${ICONS.trash}
+                </button>
+            </div>
         </div>
-        <div class="rl-card-actions">
-            <button class="rl-act-btn ${isDisabled ? 'active' : ''}" data-action="disable" title="${isDisabled ? '启用' : '屏蔽'}">
-                ${isDisabled ? ICONS.eye : ICONS.eyeOff}
-            </button>
-            <button class="rl-act-btn" data-action="tag" title="分组">
-                ${ICONS.tag}
-            </button>
-            <button class="rl-act-btn" data-action="edit" title="编辑">
-                ${ICONS.edit}
-            </button>
-            <button class="rl-act-btn danger" data-action="delete" title="删除">
-                ${ICONS.trash}
-            </button>
-        </div>
+        ${useBadge}
     `;
 
     div.querySelector('[data-action="delete"]').onclick = (e) => { e.stopPropagation(); deleteItem(index); };
@@ -1160,6 +1181,7 @@ function _deleteLowScoreCards() {
     }
     if (!confirm(`删掉他不留的 ${drop.length} 张？`)) return;
     const deletedTexts = drop.map(i => customReplies[i]);
+    if (window.CardUse) window.CardUse.forget(deletedTexts);
     drop.forEach(i => customReplies.splice(i, 1));
     if (window.customReplyGroups) {
         window.customReplyGroups.forEach(g => {
@@ -1578,6 +1600,8 @@ function deleteItem(index) {
     if (!confirm('确定删除吗？')) return;
     const ctx = _getGroupCtx();
     const item = _tabHasGroups() ? ctx.items[index] : null;
+    const gone = (currentMajorTab === 'reply' && currentSubTab === 'custom') ? customReplies[index] : null;
+    if (gone && window.CardUse) window.CardUse.forget(gone);
     if (currentMajorTab === 'reply' && currentSubTab === 'custom') customReplies.splice(index, 1);
     else if (currentSubTab === 'pokes') customPokes.splice(index, 1);
     else if (currentSubTab === 'statuses') customStatuses.splice(index, 1);
@@ -1605,6 +1629,9 @@ function editItem(index, oldText) {
         newText = prompt('修改内容:', oldText);
     }
     if (newText === null || newText.trim() === '') return;
+    if (currentMajorTab === 'reply' && currentSubTab === 'custom' && window.CardUse) {
+        window.CardUse.rename(oldText, newText.trim());
+    }
     if (_tabHasGroups()) {
         const ctx = _getGroupCtx();
         if (ctx.groups) {
@@ -1614,8 +1641,7 @@ function editItem(index, oldText) {
         }
     }
     if (currentMajorTab === 'reply' && currentSubTab === 'custom') customReplies[index] = newText.trim();
-    else if (currentSubTab === 'pokes') customPokes[index] = newText.trim();
-    else if (currentSubTab === 'statuses') customStatuses[index] = newText.trim();
+    else if (currentSubTab === 'pokes') customPokes[index] = newText.trim();    else if (currentSubTab === 'statuses') customStatuses[index] = newText.trim();
     else if (currentSubTab === 'mottos') customMottos[index] = newText.trim();
     else if (currentSubTab === 'intros') customIntros[index] = newText.trim();
     else if (currentSubTab === 'mood') customMoods[index] = newText.trim();
