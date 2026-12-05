@@ -249,7 +249,14 @@
             try { window.__skipBackupOnce = true; } catch (e) { }
 
             if (typeof saveData === 'function') {
-                try { await saveData(); } catch (e) { console.warn('[chatlist] 保存当前会话失败', e); }
+                /* 别为了「一定存好」卡在这里：给 350ms，超时就先走，
+                   写盘本来就有节流，晚一点落盘也不会丢（reload 前浏览器会冲掉内存里的旧值） */
+                try {
+                    await Promise.race([
+                        Promise.resolve(saveData()).catch(() => { }),
+                        new Promise(r => setTimeout(r, 350))
+                    ]);
+                } catch (e) { console.warn('[chatlist] 保存当前会话失败', e); }
             }
             try {
                 if (typeof saveTimeout !== 'undefined' && saveTimeout) {

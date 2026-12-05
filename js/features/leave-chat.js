@@ -25,6 +25,17 @@
         catch (e) { return '对方'; }
     }
 
+    /* 群聊里说话的是具体的某个人：名字随机落到群成员身上，不叫群名 */
+    function whoName() {
+        try {
+            if (window.GroupRoles && typeof window.GroupRoles.onlineName === 'function') {
+                const n = window.GroupRoles.onlineName();
+                if (n) return n;
+            }
+        } catch (e) { }
+        return partnerName();
+    }
+
     function key() {
         try { return getStorageKey('chatLeave'); } catch (e) { return 'chatLeave'; }
     }
@@ -57,16 +68,19 @@
     }
 
     function taSay(text) {
+        let sp = null;
+        try { if (window.GroupRoles) sp = window.GroupRoles.pickSpeaker(); } catch (e) { }
         try {
             addMessage({
                 id: Date.now() + Math.random(),
-                sender: partnerName(),
+                sender: sp ? sp.name : partnerName(),
                 text: text,
                 timestamp: new Date(),
                 status: 'received',
                 type: 'normal',
                 favorited: false,
-                note: null
+                note: null,
+                ...(sp ? { groupSid: sp.sid || null, groupName: sp.name } : {})
             });
         } catch (e) { }
     }
@@ -93,7 +107,7 @@
         const now = Date.now();
         if (now - lastOnlineMsgAt < 1500) return;
         lastOnlineMsgAt = now;
-        sysText('「' + partnerName() + '」上线了');
+        sysText('「' + whoName() + '」上线了');
     }
 
     function goOnline(announce) {
@@ -123,7 +137,7 @@
         if (leaving) return;
         leaving = true;
         syncState();
-        sysText('你告诉「' + partnerName() + '」，你退出了聊天');
+        sysText('你告诉「' + whoName() + '」，你退出了聊天');
 
         setTimeout(() => {
             if (Math.random() < CFG.myStayChance) {
@@ -159,7 +173,7 @@
         saveState(st);
 
         setPartnerStatus('已下线', true);
-        sysText('「' + partnerName() + '」退出了聊天');
+        sysText('「' + whoName() + '」退出了聊天');
 
         setTimeout(() => {
             const s = getState();

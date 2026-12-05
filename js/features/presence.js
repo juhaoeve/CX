@@ -34,6 +34,17 @@
         return '对方';
     }
 
+    /* 群聊开了就报群里某个人的名字，「谁上线了」不该说成群名 */
+    function onlineName() {
+        try {
+            if (window.GroupRoles && typeof window.GroupRoles.onlineName === 'function') {
+                var n = window.GroupRoles.onlineName();
+                if (n) return n;
+            }
+        } catch (e) { }
+        return partnerName();
+    }
+
     function rand(a, b) { return a + Math.random() * (b - a); }
 
     function setOnline() {
@@ -51,7 +62,7 @@
     }
 
     function online() {
-        var name = partnerName();
+        var name = onlineName();
         var done = false;
         /* 统一交给 LeaveChat：他上线一定留一条提示，点也跟着变绿 */
         try {

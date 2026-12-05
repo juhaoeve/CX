@@ -27,8 +27,15 @@
         })[c]);
     }
 
+    /* 档案是每人一张：换梦角就该换他那一份，各自存各自的键 */
+    const PFX = () => (window.APP_PREFIX || 'CHAT_APP_V3_');
+
+    function sidNow() {
+        try { return SESSION_ID || ''; } catch (e) { return ''; }
+    }
+
     function storeKey() {
-        try { return getStorageKey('partnerProfile'); } catch (e) { return 'partnerProfile'; }
+        return PFX() + sidNow() + '_partnerProfile';
     }
 
     function partnerName() {
@@ -82,7 +89,7 @@
     }
 
     function lfKey(name) {
-        try { return getStorageKey(name); } catch (e) { return name; }
+        return PFX() + sidNow() + '_' + name;
     }
 
     function lf() {
@@ -92,13 +99,14 @@
     function readImgs() {
         const store = lf();
         if (!store) return Promise.resolve();
-        return Promise.all([
-            store.getItem(lfKey('partnerPhoto')).catch(() => ''),
-            store.getItem(lfKey('partnerPaper')).catch(() => '')
-        ]).then(([p, b]) => {
-            data.photo = p || '';
-            data.bg = b || '';
-        });
+        return (async function () {
+            const pair = await Promise.all([
+                store.getItem(lfKey('partnerPhoto')).catch(() => ''),
+                store.getItem(lfKey('partnerPaper')).catch(() => '')
+            ]);
+            data.photo = pair[0] || '';
+            data.bg = pair[1] || '';
+        })();
     }
 
     function writeImg(name, src) {

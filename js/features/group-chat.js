@@ -185,9 +185,32 @@ document.addEventListener('DOMContentLoaded', function() {
     var groupModeToggle = document.getElementById('group-mode-toggle');
     if (groupModeToggle) {
         groupModeToggle.addEventListener('click', function() {
+            /* 建群第一件事：先问要把谁拉进来 */
+            if (!groupChatSettings.enabled) {
+                var hasMembers = !!(groupChatSettings.members && groupChatSettings.members.length);
+                if (!hasMembers && typeof window.openPickGroupMembers === 'function') {
+                    groupChatSettings.enabled = false;
+                    saveGroupChatSettings();
+                    updateGroupModeUI();
+                    window.openPickGroupMembers({
+                        title: '建群：先选人',
+                        sub: '勾上要拉进这个群的梦角，选完群就建好了',
+                        onDone: function(n) {
+                            if (n > 0) {
+                                groupChatSettings.enabled = true;
+                                saveGroupChatSettings();
+                                updateGroupModeUI();
+                                if (typeof window.GroupRoles === 'object') window.GroupRoles.preload();
+                            }
+                        }
+                    });
+                    return;
+                }
+            }
             groupChatSettings.enabled = !groupChatSettings.enabled;
             saveGroupChatSettings();
             updateGroupModeUI();
+            if (groupChatSettings.enabled && typeof window.GroupRoles === 'object') window.GroupRoles.preload();
         });
     }
     var showAvatarToggle = document.getElementById('group-show-avatar-toggle');
@@ -217,7 +240,8 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 /* 从现有会话里勾选梦角拉进群 */
-window.openPickGroupMembers = async function() {
+window.openPickGroupMembers = async function(opts) {
+    opts = opts || {};
     var PFX = (typeof APP_PREFIX !== 'undefined' && APP_PREFIX) ? APP_PREFIX : 'CHAT_APP_V3_';
     var curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
     var sessions = [];
@@ -246,8 +270,8 @@ window.openPickGroupMembers = async function() {
     overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.5);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;';
     overlay.innerHTML = `
         <div style="background:var(--secondary-bg);border-radius:18px;padding:18px;width:88%;max-width:380px;max-height:78vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4);">
-            <div style="font-size:14px;font-weight:700;color:var(--text-primary);margin-bottom:4px;"><i class="fas fa-address-book" style="color:var(--accent-color);font-size:12px;"></i> 从会话里拉人</div>
-            <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:12px;">这些是你已经建过的梦角，勾上就等于把他拉进这个群</div>
+            <div style="font-size:14px;font-weight:700;color:var(--text-primary);margin-bottom:4px;"><i class="fas fa-address-book" style="color:var(--accent-color);font-size:12px;"></i> ${opts.title || '从会话里拉人'}</div>
+            <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:12px;">${opts.sub || '这些是你已经建过的梦角，勾上就等于把他拉进这个群'}</div>
             <div id="grp-pick-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-bottom:14px;">
                 ${rows.length ? rows.map(function(r) {
                     return '<label style="display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--border-color);border-radius:12px;background:var(--primary-bg);cursor:pointer;">'
@@ -266,7 +290,10 @@ window.openPickGroupMembers = async function() {
 
     function close2() { overlay.remove(); }
     overlay.addEventListener('click', function(ev) { if (ev.target === overlay) close2(); });
-    overlay.querySelector('#grp-pick-cancel').onclick = close2;
+    overlay.querySelector('#grp-pick-cancel').onclick = function() {
+        close2();
+        if (typeof opts.onDone === 'function') opts.onDone(0);
+    };
     overlay.querySelector('#grp-pick-ok').onclick = async function() {
         var checked = Array.prototype.slice.call(overlay.querySelectorAll('#grp-pick-list input[type=checkbox]'));
         var want = {};
@@ -292,6 +319,8 @@ window.openPickGroupMembers = async function() {
         renderGroupMembersList();
         if (typeof updateGroupModeUI === 'function') updateGroupModeUI();
         close2();
+        if (typeof window.GroupRoles === 'object') window.GroupRoles.preload();
+        if (typeof opts.onDone === 'function') opts.onDone((groupChatSettings.members || []).length);
         if (typeof showNotification === 'function') {
             var n = (groupChatSettings.members || []).length;
             showNotification(n ? ('群里现在有 ' + n + ' 人') : '群成员已更新', 'success', 1800);

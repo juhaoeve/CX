@@ -73,11 +73,11 @@
     }
 
     function fresh() {
+        /* 只给自己和当前这位开箱子：别的梦角进了会话名单，syncPeerBoxNames 会自己补 */
         return {
             boxes: [
                 { id: 'me', owner: 'me', name: '我的邮箱', addr: 'me@chuanxun.mail' },
-                { id: 'ta1', owner: 'ta', name: partnerName() + '的邮箱', addr: 'mengjiao@chuanxun.mail' },
-                { id: 'ta2', owner: 'ta', name: secondTaName() + '的邮箱', addr: 'mengjiao2@chuanxun.mail' }
+                { id: 'ta1', owner: 'ta', name: partnerName() + '的邮箱', addr: 'mengjiao@chuanxun.mail' }
             ],
             mails: [],
             seq: 0,
@@ -111,23 +111,95 @@
         if (!S) return;
         S.boxes.forEach(b => {
             if (b.id === 'me') { b.name = '我的邮箱'; if (!b.addr || b.addr.indexOf('@') < 0) b.addr = 'me@chuanxun.mail'; }
-            if (b.id === 'ta1') { b.name = partnerName() + '的邮箱'; }
+            /* ta1 只在还没有名字时给个默认值：
+               以前每次进来都改写成当前角色的名字，B 的邮箱被占成 A 的，
+               回信就认错箱子寄到 A 那儿去了 */
+            if (b.id === 'ta1' && !String(b.name || '').trim()) { b.name = partnerName() + '的邮箱'; }
         });
     }
 
-    /* 共用邮箱里的两个 TA 盒子，名字跟着聊天列表里的角色走 */
+    /* ---------- 邮箱盒子跟着会话名单走 ----------
+       一个梦角一个箱子，靠 sid 认人，不靠名字：
+       以前按序号/名字配对，加个人或改个名，两个箱子就叫成同一个名字，
+       看起来像「之前的邮箱没了」。现在只补不删，邮件永远留在原来的箱子里。 */
+    function addrForPeer(p) {
+        let h = 0;
+        const s = String(p.id || p.name || 'x');
+        for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return 'p' + h.toString(36) + '@chuanxun.mail';
+    }
+
+    function mergeDuplicateBoxes() {
+        const groups = {};
+        (S.boxes || []).forEach(b => {
+            if (b.owner !== 'ta' || !b.peerSid) return;
+            (groups[b.peerSid] = groups[b.peerSid] || []).push(b);
+        });
+        let changed = false;
+        Object.keys(groups).forEach(sid => {
+            const list = groups[sid];
+            if (list.length < 2) return;
+            list.sort((a, b) => mailsOf(b.id).length - mailsOf(a.id).length);
+            const keep = list[0];
+            list.slice(1).forEach(extra => {
+                S.mails.forEach(m => { if (m.boxId === extra.id) m.boxId = keep.id; });
+                S.boxes = S.boxes.filter(b => b !== extra);
+                changed = true;
+            });
+        });
+        return changed;
+    }
+
     function syncPeerBoxNames() {
         try {
             if (!window.CxShared) return;
-            window.CxShared.peers().then(function (list) {
-                const others = (list || []).filter(function (p) { return !p.mine; });
-                const boxes = (S.boxes || []).filter(function (b) { return b.owner === 'ta'; });
-                let hit = false;
-                boxes.forEach(function (b, i) {
-                    const p = others[i];
-                    const name = p && p.name ? p.name + '的邮箱' : '';
-                    if (name && b.name !== name) { b.name = name; hit = true; }
+            window.CxShared.peers(true).then(function (list) {
+                /* 当前这位也算进来：不然切回来时 ta1 认不到自己，越切越多同名箱子 */
+                const others = (list || []).filter(Boolean).slice().sort(function (a, b) {
+                    return (b.mine ? 1 : 0) - (a.mine ? 1 : 0);
                 });
+                if (!others.length) return;
+                let hit = false;
+
+                others.forEach(function (p) {
+                    const wantName = (p.name || '梦角') + '的邮箱';
+                    const taBoxes = (S.boxes || []).filter(function (b) { return b.owner === 'ta'; });
+                    let box = taBoxes.find(function (b) { return b.peerSid && b.peerSid === p.id; });
+                    if (!box) {
+                        /* 老数据没有 sid：按名字认一次，认上就绑死 */
+                        box = taBoxes.find(function (b) {
+                            if (b.peerSid) return false;
+                            const bn = String(b.name || '').replace(/的邮箱$/, '');
+                            return bn && bn === (p.name || '');
+                        });
+                    }
+                    if (box) {
+                        if (box.peerSid !== p.id) { box.peerSid = p.id; hit = true; }
+                        if (box.name !== wantName) { box.name = wantName; hit = true; }
+                        if (!box.addr) { box.addr = addrForPeer(p); hit = true; }
+                    } else {
+                        S.boxes.push({
+                            id: 'p_' + p.id,
+                            owner: 'ta',
+                            name: wantName,
+                            addr: addrForPeer(p),
+                            peerSid: p.id
+                        });
+                        hit = true;
+                    }
+                });
+
+                if (mergeDuplicateBoxes()) hit = true;
+
+                /* 谁都不认领、又一封信都没有的空壳箱子，收起来：
+                   以前按序号配对留下的「梦角二的邮箱」就是这么一堆 */
+                const before = S.boxes.length;
+                S.boxes = S.boxes.filter(function (b) {
+                    if (b.owner !== 'ta' || b.peerSid) return true;
+                    return mailsOf(b.id).length > 0;
+                });
+                if (S.boxes.length !== before) hit = true;
+
                 if (hit) {
                     save();
                     if (screen && !screen.classList.contains('mb-hidden')) render();
@@ -141,7 +213,19 @@
     }
 
     function taBox() {
-        return (S.boxes || []).find(b => b.owner === 'ta') || null;
+        const list = S.boxes || [];
+        /* 优先给「现在这个人」的箱子，别人家的箱子不能替他收信 */
+        try {
+            if (window.CxShared && typeof CxShared.current === 'function') {
+                const cur = CxShared.current();
+                const id = cur && cur.id;
+                if (id) {
+                    const own = list.find(b => b.owner === 'ta' && b.peerSid === id);
+                    if (own) return own;
+                }
+            }
+        } catch (e) { }
+        return list.find(b => b.owner === 'ta') || null;
     }
 
     function mailsOf(boxId) {
@@ -247,6 +331,7 @@
             boxId: box.id,
             fromName: ta.name.replace(/的邮箱$/, '') || partnerName(),
             fromAddr: ta.addr,
+            fromBoxId: ta.id || null,
             toName: myName(),
             subject: pick(SUBJECTS),
             body: buildBody(),
@@ -561,6 +646,29 @@
         if (delOne) delOne.addEventListener('click', () => askDelMail(m.id));
     }
 
+    /* 这封信是谁寄的：认箱子 id 最准，其次认地址，最后才按名字猜 */
+    function senderBoxOf(m) {
+        const others = (S.boxes || []).filter(b => b.id !== 'me');
+        if (m.fromBoxId) {
+            const byId = others.find(b => b.id === m.fromBoxId);
+            if (byId) return byId;
+        }
+        if (m.fromAddr) {
+            const byAddr = others.find(b => b.addr && b.addr === m.fromAddr);
+            if (byAddr) return byAddr;
+        }
+        const raw = String(m.fromName || '').trim();
+        const bare = raw.replace(/的邮箱$/, '');
+        if (bare) {
+            const byName = others.find(b => {
+                const bn = String(b.name || '').replace(/的邮箱$/, '');
+                return bn && (bn === bare || bn.indexOf(bare) >= 0 || bare.indexOf(bn) >= 0);
+            });
+            if (byName) return byName;
+        }
+        return null;
+    }
+
     function sendReply(m, text) {
         if (!text) { toast('写点什么再发'); return; }
         load();
@@ -570,8 +678,8 @@
         m.unread = false;
         save();
 
-        /* 对方邮箱里也落一封 */
-        const target = S.boxes.find(b => b.id !== 'me' && (b.name.indexOf(String(m.fromName)) >= 0 || b.owner === 'ta'));
+        /* 对方邮箱里也落一封：必须寄回原来那位，别再统一丢给第一个 TA 盒子 */
+        const target = senderBoxOf(m) || taBox();
         if (target) {
             addMail({
                 boxId: target.id,
@@ -580,7 +688,8 @@
                 toName: target.name.replace(/的邮箱$/, ''),
                 subject: 'Re: ' + m.subject,
                 body: text,
-                kind: 'mail'
+                kind: 'mail',
+                replyOf: m.id
             });
         }
         sysMsg(`你给「${m.fromName}」回了邮件：${m.subject}`);
@@ -592,6 +701,7 @@
                 boxId: (S.boxes.find(b => b.id === 'me') || S.boxes[0] || {}).id,
                 fromName: m.fromName,
                 fromAddr: m.fromAddr || '',
+                fromBoxId: (senderBoxOf(m) || {}).id || null,
                 subject: 'Re: ' + m.subject,
                 body: CARD_MARK + (cardLine() || pick(CLOSINGS)),
                 dueAt: Date.now() + delay
@@ -653,6 +763,7 @@
                 boxId: box.id,
                 fromName: it.fromName,
                 fromAddr: it.fromAddr || '',
+                fromBoxId: it.fromBoxId || null,
                 toName: myName(),
                 subject: it.subject || 'Re: 来信',
                 body: it.body || (CARD_MARK + pick(CLOSINGS)),
