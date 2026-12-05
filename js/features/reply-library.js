@@ -43,6 +43,8 @@ let _searchVisible = false;
 let _searchQuery = '';
 let _searchDebounceTimer = null;
 let _activeGroupFilter = null; 
+/* 分组视图里的排序方式：default = 原顺序，used = 按使用次数从高到低 */
+let _cardSortMode = 'default';
 /* 字卡库翻页状态：容器 key -> 当前页（从 0 开始） */
 let _cardPages = {};
 
@@ -388,6 +390,19 @@ function _renderModernToolbar() {
         `;
     }
 
+    /* 点进某个分组后，才给排序开关：按使用次数 高→低 / 原顺序 */
+    let sortBarHtml = '';
+    if (isMainCustom && _activeGroupFilter !== null) {
+        const byUsed = _cardSortMode === 'used';
+        sortBarHtml = `
+            <div id="rl-sort-bar" style="display:flex;align-items:center;gap:6px;padding:7px 15px 0;">
+                <span style="font-size:11px;color:var(--text-secondary);opacity:0.7;letter-spacing:0.3px;">排序</span>
+                <div style="flex:1;"></div>
+                <button class="rl-sort-btn ${byUsed ? 'on' : ''}" data-sort="used">次数 高→低</button>
+                <button class="rl-sort-btn ${byUsed ? '' : 'on'}" data-sort="default">原顺序</button>
+            </div>`;
+    }
+
     let batchActionsHtml = '';
     if (_batchModeActive) {
         const showGroupBtn = hasGroupSupport;
@@ -451,6 +466,14 @@ function _renderModernToolbar() {
             .gfp-btn.gfp-active { background:var(--accent-color);border-color:var(--accent-color);color:#fff; }
             .gfp-btn.gfp-disabled { opacity:0.55; }
             .gfp-count { font-size:10px;opacity:0.7;margin-left:2px; }
+            .rl-sort-btn {
+                padding:4px 11px;border-radius:20px;border:1.5px solid var(--border-color);
+                background:var(--primary-bg);color:var(--text-secondary);
+                font-size:11.5px;cursor:pointer;font-family:var(--font-family);
+                transition:all 0.18s;white-space:nowrap;flex-shrink:0;
+            }
+            .rl-sort-btn:hover { border-color:var(--accent-color);color:var(--accent-color); }
+            .rl-sort-btn.on { background:var(--accent-color);border-color:var(--accent-color);color:#fff; }
             .toolbar-icon-btn {
                 width:34px;height:34px;border-radius:10px;border:1.5px solid var(--border-color);
                 background:var(--primary-bg);color:var(--text-secondary);cursor:pointer;
@@ -523,6 +546,8 @@ function _renderModernToolbar() {
         ${moodSwitchHtml}
 
         ${groupFilterHtml}
+
+        ${sortBarHtml}
 
         ${batchActionsHtml}
     `;
@@ -606,6 +631,16 @@ function _renderModernToolbar() {
         btn.addEventListener('click', () => {
             const f = btn.dataset.filter;
             _activeGroupFilter = f === 'all' ? null : (f === 'ungrouped' ? 'ungrouped' : parseInt(f));
+            _cardPages = {};
+            renderReplyLibrary();
+        });
+    });
+
+    toolbar.querySelectorAll('.rl-sort-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const mode = btn.dataset.sort === 'used' ? 'used' : 'default';
+            if (_cardSortMode === mode) return;
+            _cardSortMode = mode;
             _cardPages = {};
             renderReplyLibrary();
         });
@@ -710,7 +745,7 @@ function _renderCardViewWithGroups(list, items) {
         if (ungrouped.length === 0) {
             list.innerHTML = renderEmptyState('所有内容均已分组');
         } else {
-            _renderCardList(list, ungrouped, disabledSet);
+            _renderCardList(list, _sortedByUse(ungrouped), disabledSet);
         }
     } else {
         const g = groups.find(g => g.id === _activeGroupFilter);
@@ -719,9 +754,22 @@ function _renderCardViewWithGroups(list, items) {
         if (filtered.length === 0) {
             list.innerHTML = renderEmptyState('此分组暂无内容');
         } else {
-            _renderCardList(list, filtered, disabledSet);
+            _renderCardList(list, _sortedByUse(filtered), disabledSet);
         }
     }
+}
+
+/** 分组视图排序：按被用过的次数从高到低，次数相同就按原来的先后 */
+function _sortedByUse(itemsWithIdx) {
+    if (_cardSortMode !== 'used' || !(window.CardUse && window.CardUse.get)) return itemsWithIdx;
+    const cnt = t => window.CardUse.get(t) || 0;
+    return itemsWithIdx
+        .map((x, i) => ({ x, i }))
+        .sort((a, b) => {
+            const d = cnt(b.x.text) - cnt(a.x.text);
+            return d !== 0 ? d : a.i - b.i;
+        })
+        .map(o => o.x);
 }
 
 function _renderGroupBlock(list, group, groupItems, disabledSet, isUngrouped = false) {
