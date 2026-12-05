@@ -2145,7 +2145,8 @@ function showModal(modalElement, focusElement = null) {
                         try { dgCustomData = JSON.parse(localStorage.getItem('dg_custom_data') || 'null'); } catch(e2) {}
                         try { dgStatusPool = JSON.parse(localStorage.getItem('dg_status_pool') || 'null'); } catch(e2) {}
                         try {
-                            Object.keys(localStorage).forEach(kk => {
+                            const allLsKeys = (window.CxBig && CxBig.allKeys) ? CxBig.allKeys() : Object.keys(localStorage);
+                            allLsKeys.forEach(kk => {
                                 if (kk && kk.startsWith('customWeather_')) {
                                     customWeatherMap[kk] = localStorage.getItem(kk);
                                 }
@@ -2481,7 +2482,7 @@ function showModal(modalElement, focusElement = null) {
             if (isMigrated) return;
 
             try {
-                const keys = Object.keys(localStorage);
+                const keys = (window.CxBig && CxBig.allKeys) ? CxBig.allKeys() : Object.keys(localStorage);
                 for (const key of keys) {
                     if (key.startsWith(APP_PREFIX)) {
                         try {
