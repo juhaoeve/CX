@@ -168,8 +168,32 @@ const ICONS = {
     (document.head || document.documentElement).appendChild(s);
 })();
 
-function _renderListContentOnly() {
+/* 次数变动时只改角标文字：不重建列表，滚动位置和批量勾选都不受影响 */
+function _refreshCardUseBadges() {
     const list = document.getElementById('custom-replies-list');
+    if (!list || !window.CardUse || !window.CardUse.get) return;
+    const cards = list.querySelectorAll('.rl-card[data-card-text]');
+    if (!cards.length) return;
+    cards.forEach(card => {
+        const el = card.querySelector('.rl-use-cnt');
+        if (!el) return;
+        const n = window.CardUse.get(card.dataset.cardText);
+        el.className = 'rl-use-cnt' + (n > 0 ? '' : ' zero');
+        el.innerHTML = n > 0 ? '用过 <b>' + n + '</b> 次' : '用过 0 次';
+    });
+}
+
+/* 他会一直在后台用字卡，回复库开着的时候也要跟着动 */
+(function _wireCardUseWatch() {
+    if (!window.CardUse || !window.CardUse.subscribe) return;
+    let t = null;
+    window.CardUse.subscribe(() => {
+        if (t) return;
+        t = setTimeout(() => { t = null; _refreshCardUseBadges(); }, 300);
+    });
+})();
+
+function _renderListContentOnly() {    const list = document.getElementById('custom-replies-list');
     if (!list) return;
 
     const toolbar = document.getElementById('batch-ops-toolbar');
@@ -910,6 +934,7 @@ function _renderCardList(container, itemsWithIdx, disabledSet) {
 function _createCard(item, index, disabledSet) {
     const div = document.createElement('div');
     div.className = 'rl-card rl-card-col';
+    if (typeof item === 'string') div.dataset.cardText = item;
     const isDisabled = disabledSet && disabledSet.has(item);
     const isSelected = _batchSelectedIndices.has(index);
 
