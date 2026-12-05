@@ -1504,7 +1504,8 @@ if (_cancelEnvEl) _cancelEnvEl.addEventListener('click', () => {
 localforage.setItem(`${APP_PREFIX}sessionList`, sessionList);
 
 // 同时清除 localStorage 和 localforage 中该会话的所有键
-Object.keys(localStorage).forEach(key => {
+const allKeysNow = (window.CxBig && CxBig.allKeys) ? CxBig.allKeys() : Object.keys(localStorage);
+allKeysNow.forEach(key => {
     if (key.startsWith(`${APP_PREFIX}${sessionId}_`)) safeRemoveItem(key);
 });
 localforage.keys().then(keys => {
