@@ -155,7 +155,12 @@ function loadMoreHistory() {
         ];
         const SHARED_UI_KEY = APP_PREFIX + 'SHARED_uiSettings';
         /* 这两个以前按会话存，现在也收进共享层 */
-        const SHARED_STORE_KEYS = ['chatBackground', 'backgroundGallery'];
+        /* 这几项属于「这个站」而不是「这个人」：换聊天对象一律不动 */
+        const SHARED_STORE_KEYS = [
+            'chatBackground', 'backgroundGallery',
+            'homeBg', 'homeBg_big', 'homeHeroBg', 'homeHeroBg_big',
+            'homeToolSay', 'homeSteps', 'ledger'
+        ];
 
         function readSharedUi() {
             try { return JSON.parse(localStorage.getItem(SHARED_UI_KEY) || 'null'); } catch (e) { return null; }
@@ -1949,6 +1954,11 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
             let _groupSpeaker = null;
             try { if (window.GroupRoles) _groupSpeaker = window.GroupRoles.pickSpeaker(); } catch (e) { }
             const _ownPool = (_groupSpeaker && _groupSpeaker.pool && _groupSpeaker.pool.length) ? _groupSpeaker.pool : null;
+            /* 群聊里只认这个成员自己的字卡：他库还没准备好就这一句先不说，不借别人的卡、也不上系统句 */
+            if (_groupSpeaker && _groupSpeaker.sid && !_ownPool) {
+                try { if (window.GroupRoles && window.GroupRoles.poolFor) window.GroupRoles.poolFor(_groupSpeaker.sid); } catch (e) { }
+                return;
+            }
             const _senderName = _groupSpeaker ? _groupSpeaker.name : (settings.partnerName || '对方');
             const _senderStamp = _groupSpeaker
                 ? { groupSid: _groupSpeaker.sid || null, groupName: _groupSpeaker.name }
