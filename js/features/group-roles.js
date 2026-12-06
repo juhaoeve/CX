@@ -97,7 +97,12 @@
         if (!on()) return null;
         var list = allMembers();
         if (!list.length) return null;
-        var m = list[Math.floor(Math.random() * list.length)];
+        /* 优先挑字卡库已就绪的；库还是空的成员先不出声，免得他借别人的卡 */
+        var ready = list.filter(function (m) {
+            return !m.sid || (getPool(m.sid) || []).length;
+        });
+        var pool = ready.length ? ready : list;
+        var m = pool[Math.floor(Math.random() * pool.length)];
         return {
             name: m.name || '对方',
             sid: m.sid || null,
