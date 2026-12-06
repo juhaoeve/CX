@@ -456,6 +456,17 @@
         return fallback[Math.floor(Math.random() * fallback.length)];
     }
 
+    /* 这位梦角说一句：只抽他自己的字卡库，不用别人的卡 */
+    async function cardLineFor(sid, maxLen, fallback) {
+        if (sid && window.CardPool && typeof window.CardPool.pickFor === 'function') {
+            try {
+                const t = await window.CardPool.pickFor(sid, maxLen || 48, fallback);
+                if (t) return t;
+            } catch (e) { }
+        }
+        return cardLine(maxLen, fallback);
+    }
+
     function taNewId(prefix) {
         return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
@@ -468,7 +479,7 @@
     async function taPost(char) {
         await load();
         const c = char || charOf(null);
-        const text = cardLine(52, TA_POST_FALLBACK);
+        const text = await cardLineFor(c.id || '', 52, TA_POST_FALLBACK);
         if (!text) return;
         const mid = taNewId('m');
         moments.unshift({
@@ -516,7 +527,7 @@
 
         const replyTo = last ? (last.author === 'me' ? myLabel() : '') : '';
 
-        const text = cardLine(44, TA_REPLY_FALLBACK);
+        const text = await cardLineFor(c.id || '', 44, TA_REPLY_FALLBACK);
 
         item.comments.push({
             id: taNewId('c'),
