@@ -462,9 +462,9 @@ async function importAllData(file) {
             },
             {
                 id: 'themes',
-                label: '主题 / 外观 / 图库',
-                indexedDBNeedles: ['customThemes', 'themeSchemes', 'backgroundGallery', 'chatBackground', 'partnerAvatar', 'myAvatar', 'partnerPersonas'],
-                localStorageNeedles: []
+                label: '主题 / 外观 / 图库 / 主页背景',
+                indexedDBNeedles: ['customThemes', 'themeSchemes', 'backgroundGallery', 'chatBackground', 'partnerAvatar', 'myAvatar', 'partnerPersonas', 'homeBg', 'homeHeroBg'],
+                localStorageNeedles: ['homeBg', 'homeHeroBg', 'homeToolSay', 'homeSteps']
             },
             {
                 id: 'dg',

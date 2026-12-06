@@ -156,7 +156,7 @@
 
     function inferBackupSessionId(lfKeys, appPrefix) {
         var pfx = appPrefix || (typeof APP_PREFIX !== 'undefined' ? APP_PREFIX : 'CHAT_APP_V3_');
-        var skipParts = ['MIGRATION', 'sessionList', 'lastSessionId', 'customThemes', 'themeSchemes'];
+        var skipParts = ['MIGRATION', 'SHARED_', 'sessionList', 'lastSessionId', 'customThemes', 'themeSchemes'];
         for (var i = 0; i < lfKeys.length; i++) {
             var sk = lfKeys[i];
             if (!sk || !sk.startsWith(pfx)) continue;
@@ -472,6 +472,32 @@
         return out;
     }
 
+    /* 黑名单式过滤：只丢掉「明确属于未勾选分类」且不属于任何已勾选分类的键。
+       这样没被分类表覆盖的键（如主页背景、共享层设置）默认保留，不会再莫名消失。 */
+    function dropLfByCategories(lf, dropCats, keepCats) {
+        var out = {};
+        for (var k in lf) {
+            if (!Object.prototype.hasOwnProperty.call(lf, k)) continue;
+            var isDrop = dropCats.some(function (c) { return matchAnyNeedles(k, c.indexedDBNeedles); });
+            var isKeep = keepCats.some(function (c) { return matchAnyNeedles(k, c.indexedDBNeedles); });
+            if (isDrop && !isKeep) continue;
+            out[k] = lf[k];
+        }
+        return out;
+    }
+
+    function dropLsByCategories(ls, dropCats, keepCats) {
+        var out = {};
+        for (var k in ls) {
+            if (!Object.prototype.hasOwnProperty.call(ls, k)) continue;
+            var isDrop = dropCats.some(function (c) { return matchLsKey(k, c); });
+            var isKeep = keepCats.some(function (c) { return matchLsKey(k, c); });
+            if (isDrop && !isKeep) continue;
+            out[k] = ls[k];
+        }
+        return out;
+    }
+
     /**
      * 将备份写入存储（已解析的对象）
      * @param {object} data 原始备份 JSON
@@ -485,8 +511,14 @@
         var lsRaw = data.localStorage || {};
 
         if (selective && opt.selectedCategoryIds && opt.categories) {
-            lfRaw = filterLfByCategories(lfRaw, opt.selectedCategoryIds, opt.categories);
-            lsRaw = filterLsByCategories(lsRaw, opt.selectedCategoryIds, opt.categories);
+            var keepCats = opt.categories.filter(function (c) {
+                return opt.selectedCategoryIds.indexOf(c.id) !== -1;
+            });
+            var dropCats = opt.categories.filter(function (c) {
+                return opt.selectedCategoryIds.indexOf(c.id) === -1;
+            });
+            lfRaw = dropLfByCategories(lfRaw, dropCats, keepCats);
+            lsRaw = dropLsByCategories(lsRaw, dropCats, keepCats);
         }
 
         var lfKeys = Object.keys(lfRaw);
@@ -511,7 +543,12 @@
             var targetLsKey = needRemap ? remapLfKey(k, backupSid, curSid, appPfx) : k;
             try {
                 var lsv = processLocalStorageValueForImport(lsRaw[k], mediaStore);
-                if (typeof lsv === 'string' && lsv.indexOf('data:image/') === 0 && lsv.length > 2000) continue;
+                /* 以前这里把 >2000 字符的 data:image 一律丢掉，主页背景这类就这样没了；
+                   现在只挡真正超过 localStorage 单条上限的值 */
+                if (typeof lsv === 'string' && lsv.length > 4 * 1024 * 1024) {
+                    console.warn('[backup] 跳过超大 localStorage 值', targetLsKey, lsv.length);
+                    continue;
+                }
                 localStorage.setItem(targetLsKey, lsv);
             } catch (e2) {
                 console.warn('[backup] localStorage 恢复失败', targetLsKey, e2);
