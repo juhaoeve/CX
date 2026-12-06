@@ -389,10 +389,30 @@
         setTimeout(function () {
             var m = findMsg(msg.id);
             if (!m || !m.special || m.special.state !== 'pending') return;
-            var ans = m.special.survey.qs.map(function (q) { return Math.floor(Math.random() * (q.opts || []).length); });
+            /* 群里每个梦角都能答这份问卷，一人一份，结果按人列出来 */
+            var members = [];
+            try {
+                if (window.cxIsGroup && window.cxIsGroup() && typeof groupChatSettings !== 'undefined' && groupChatSettings && Array.isArray(groupChatSettings.members)) {
+                    members = groupChatSettings.members.filter(function (x) { return x && x.name; });
+                }
+            } catch (e) { }
+            var lines = [];
+            if (members.length) {
+                var by = {};
+                members.forEach(function (mem) {
+                    var a = m.special.survey.qs.map(function (q) { return Math.floor(Math.random() * (q.opts || []).length); });
+                    by[mem.name] = a;
+                    lines.push('「' + mem.name + '」做完了 · 共 ' + a.length + ' 题');
+                });
+                m.special.survey.answersBy = by;
+                m.special.survey.answers = by[members[0].name];
+            } else {
+                var ans = m.special.survey.qs.map(function (q) { return Math.floor(Math.random() * (q.opts || []).length); });
+                m.special.survey.answers = ans;
+                lines.push('「' + partnerName() + '」做完了 · 共 ' + ans.length + ' 题');
+            }
             m.special.state = 'done';
-            m.special.survey.answers = ans;
-            m.special.survey.result = '「' + partnerName() + '」做完了 · 共 ' + ans.length + ' 题';
+            m.special.survey.result = lines.join(' ｜ ');
             refresh();
         }, rand(4000, 11000));
     }
