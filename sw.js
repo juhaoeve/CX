@@ -7,7 +7,7 @@
  *   跨域资源（CDN 图片等）不接管，直接走网络。
  * 改了文件记得把 VER 的版本号跟着 index.html 的版本戳一起换。
  */
-const VER = 'cx-1211dv';
+const VER = 'cx-1211dw';
 const BASE = self.registration.scope;
 const abs = (p) => new URL(p, BASE).href;
 const CORE = [
