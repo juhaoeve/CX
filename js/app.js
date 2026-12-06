@@ -1,4 +1,10 @@
 document.addEventListener('DOMContentLoaded', async () => {
+    /* 先把大仓库读起来（localStorage 满时大件都存那边），
+       读完再初始化，免得读到一半只有半个存档 */
+    try {
+        if (window.CxBig && window.CxBig.ready) await window.CxBig.ready();
+    } catch (e) { console.warn('[big-store] 准备失败', e); }
+
     const loaderBar = document.getElementById('loader-tech-bar');
     const welcomeSubtitle = document.querySelector('.welcome-subtitle-scramble');
     const welcomeScreen = document.getElementById('welcome-animation');
@@ -77,10 +83,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             await safeAwait(initHomeScreen());
         }
         
-        await Promise.allSettled([
-            safeAwait(initializeRandomUI?.()),
-            safeAwait(initMusicPlayer?.())
-        ]);
+        /* 首屏该画的东西已经画完，先把界面交出去；剩下的后台跑 */
+        setTimeout(hideWelcomeScreen, skipSplash ? 0 : 3500);
+        try { document.body.setAttribute('data-cx-ready', '1'); } catch (e) { }
+
+        setTimeout(() => {
+            Promise.allSettled([
+                safeAwait(initializeRandomUI?.()),
+                safeAwait(initMusicPlayer?.())
+            ]);
+        }, 60);
 
         setInterval(checkStatusChange, 60000);
 
@@ -102,8 +114,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         updateLoader('连接成功，欢迎回来。', '100%');
-        setTimeout(hideWelcomeScreen, skipSplash ? 0 : 3500);
-        try { document.body.setAttribute('data-cx-ready', '1'); } catch (e) { }
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') {
