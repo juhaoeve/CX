@@ -86,10 +86,52 @@
         return fb[Math.floor(Math.random() * fb.length)];
     }
 
+    /* 某个梦角自己的字卡库：谁的库都能取，不限群成员 */
+    function poolFor(sid) {
+        try {
+            if (sid && window.GroupRoles && typeof window.GroupRoles.poolFor === 'function') {
+                return window.GroupRoles.poolFor(sid).then(function (list) {
+                    return Array.isArray(list) ? list : [];
+                }).catch(function () { return []; });
+            }
+        } catch (e) { }
+        return Promise.resolve([]);
+    }
+
+    /**
+     * 以某个梦角的身份随机说一句：只从他自己那份字卡库里抽
+     * 库是空的就直接走兜底句，不借用任何人的卡
+     */
+    async function pickForSid(sid, maxLen, fallback) {
+        const fb = Array.isArray(fallback) ? fallback : [];
+        try {
+            if (window.YellowCard && typeof window.YellowCard.taBlockedMs === 'function' && window.YellowCard.taBlockedMs() > 0) {
+                if (fb.length) return fb[Math.floor(Math.random() * fb.length)];
+                return '';
+            }
+        } catch (e) { }
+        let list = [];
+        try {
+            const curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+            if (!sid || sid === curSid) list = pool();        // 当前梦角：直接用内存里的最新库
+            else list = await poolFor(sid);                    // 别人：读各自存的那一份
+        } catch (e) { list = pool(); }
+        if (list.length) {
+            const t = list[Math.floor(Math.random() * list.length)];
+            try { if (window.CardUse) window.CardUse.add(t); } catch (e) { }
+            const lim = maxLen || 60;
+            return t.length > lim ? t.slice(0, lim) + '…' : t;
+        }
+        if (!fb.length) return '';
+        return fb[Math.floor(Math.random() * fb.length)];
+    }
+
     window.CardPool = {
         all: pool,
         count: () => pool().length,
         pick: pickCardLine,
+        poolFor: poolFor,
+        pickFor: pickForSid,
         clearCache: () => { cache = null; cacheAt = 0; }
     };
     window.pickCardLine = pickCardLine;
