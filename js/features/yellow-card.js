@@ -486,6 +486,8 @@
     /* ---------- 挂按钮 ---------- */
     function mount() {
         if (document.getElementById('yellow-btn')) return true;
+        /* 群聊里不出现黄牌：群只是一个场合，没有唯一的“他”可以罚 */
+        if (window.cxIsGroup && window.cxIsGroup()) return false;
         const host = document.getElementById('input-tools') || document.querySelector('.input-area');
         if (!host) return false;
         const b = document.createElement('button');

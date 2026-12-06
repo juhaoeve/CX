@@ -79,6 +79,18 @@
         if (taCard) taCard.style.display = isGrp ? 'none' : '';
         if (meCard) meCard.style.flex = isGrp ? '1 1 100%' : '';
         if (tagEntry) tagEntry.style.display = isGrp ? 'none' : '';
+
+        /* 零花钱 / 私房钱 / 亲密付都是"对着某一个人"的操作，群里整格收掉 */
+        const personOnly = ['pocket', 'stash', 'intimate'];
+        personOnly.forEach(function (kind) {
+            const tile = sheet && sheet.querySelector('.wx-tile[data-kind="' + kind + '"]');
+            if (tile) tile.style.display = isGrp ? 'none' : '';
+        });
+        if (isGrp) {
+            const activeTile = sheet && sheet.querySelector('.wx-tile.active');
+            const activeKind = activeTile ? activeTile.getAttribute('data-kind') : '';
+            if (personOnly.indexOf(activeKind) !== -1) switchKind('transfer');
+        }
     }
 
     function renderBal() {
