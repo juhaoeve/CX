@@ -51,9 +51,7 @@
         try { return getStorageKey('mailbox'); } catch (e) { return 'mailbox'; }
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function myName() {
         try { return (typeof settings !== 'undefined' && settings.myName) || '我'; } catch (e) { return '我'; }
@@ -200,6 +198,18 @@
                 });
                 if (S.boxes.length !== before) hit = true;
 
+                /* 群名不是人：曾经按群名建出来的空箱子一并收掉（有信的先留着，但不再往里发） */
+                const gids = (window.CxShared && typeof CxShared.groupIds === 'function') ? CxShared.groupIds() : [];
+                if (gids.length) {
+                    const beforeG = S.boxes.length;
+                    S.boxes = S.boxes.filter(function (b) {
+                        if (b.owner !== 'ta' || !b.peerSid) return true;
+                        if (gids.indexOf(b.peerSid) < 0) return true;
+                        return mailsOf(b.id).length > 0;
+                    });
+                    if (S.boxes.length !== beforeG) hit = true;
+                }
+
                 if (hit) {
                     save();
                     if (screen && !screen.classList.contains('mb-hidden')) render();
@@ -323,9 +333,15 @@
     /* 对方寄来一封 */
     function taSend(silent) {
         load();
+        /* 群聊里没有「谁给你寄信」：群不是人，不主动寄 */
+        try {
+            if (typeof groupChatSettings !== 'undefined' && groupChatSettings && groupChatSettings.enabled) return null;
+            if (window.CxShared && typeof CxShared.groupIds === 'function' && SESSION_ID && CxShared.groupIds().indexOf(SESSION_ID) >= 0) return null;
+        } catch (e) { }
         const box = S.boxes.find(b => b.id === 'me') || S.boxes[0];
-        /* 共用邮箱：这一封可能是列表里任何一个梦角寄来的 */
-        const taList = (S.boxes || []).filter(b => b.owner === 'ta');
+        /* 共用邮箱：这一封可能是列表里任何一个梦角寄来的；群名的箱子不算人 */
+        const gids = (window.CxShared && typeof CxShared.groupIds === 'function') ? CxShared.groupIds() : [];
+        const taList = (S.boxes || []).filter(b => b.owner === 'ta' && gids.indexOf(b.peerSid) < 0);
         const ta = (taList.length ? taList[Math.floor(Math.random() * taList.length)] : null) || taBox() || { name: partnerName(), addr: 'ta@chuanxun.mail' };
         const m = addMail({
             boxId: box.id,
