@@ -185,10 +185,9 @@ document.addEventListener('DOMContentLoaded', function() {
     var groupModeToggle = document.getElementById('group-mode-toggle');
     if (groupModeToggle) {
         groupModeToggle.addEventListener('click', function() {
-            /* 建群第一件事：先问要把谁拉进来 */
+            /* 建群第一件事：先问要把谁拉进来。没开群就一律先弹选人 */
             if (!groupChatSettings.enabled) {
-                var hasMembers = !!(groupChatSettings.members && groupChatSettings.members.length);
-                if (!hasMembers && typeof window.openPickGroupMembers === 'function') {
+                if (typeof window.openPickGroupMembers === 'function') {
                     groupChatSettings.enabled = false;
                     saveGroupChatSettings();
                     updateGroupModeUI();
