@@ -42,10 +42,7 @@
         try { localStorage.setItem(key(), JSON.stringify(m)); } catch (e) { }
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
-        catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function notify(text) {
         if (typeof window.showNotification === 'function') window.showNotification(text, 'info', 3000);
@@ -114,8 +111,18 @@
 
     let busy = false;
 
+    /* 群聊里对方不写信：没人知道这封信该署谁的名 */
+    function isGroupChatNow() {
+        try {
+            if (window.GroupRoles && typeof window.GroupRoles.on === 'function' && window.GroupRoles.on()) return true;
+            if (typeof groupChatSettings !== 'undefined' && groupChatSettings && groupChatSettings.enabled) return true;
+        } catch (e) { }
+        return false;
+    }
+
     async function trySend(rollChance) {
         if (busy) return false;
+        if (isGroupChatNow()) return false;
         busy = true;
         try {
             const m = meta();
