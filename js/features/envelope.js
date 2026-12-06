@@ -33,7 +33,17 @@ function saveEnvelopeData() {
     localforage.setItem(envKey(), envelopeData);
 }
 
+/* 群聊里没有「谁来给你回信」这回事：信停在那儿，不自动回 */
+function isGroupChatNow() {
+    try {
+        if (window.GroupRoles && typeof window.GroupRoles.on === 'function' && window.GroupRoles.on()) return true;
+        if (typeof groupChatSettings !== 'undefined' && groupChatSettings && groupChatSettings.enabled) return true;
+    } catch (e) { }
+    return false;
+}
+
 async function checkEnvelopeStatus() {
+    if (isGroupChatNow()) return;
     await loadEnvelopeData();
     const now = Date.now();
     let changed = false;
@@ -314,7 +324,7 @@ window.viewEnvLetter = function(section, id) {
     const toLine = document.getElementById('env-view-to-line');
     const greetingLine = document.getElementById('env-view-greeting-line');
     if (section === 'outbox') {
-        const partnerName = (typeof settings !== 'undefined' && settings.partnerName) || '亲爱的';
+        const partnerName = window.cxPartnerName ? window.cxPartnerName('亲爱的') : ((typeof settings !== 'undefined' && settings.partnerName) || '亲爱的');
         if (toLine) toLine.textContent = `致 ${partnerName}：`;
         if (greetingLine) greetingLine.textContent = '见字如面，望君安好。';
     } else {
@@ -333,7 +343,7 @@ window.viewEnvLetter = function(section, id) {
         const myName = (typeof settings !== 'undefined' && settings.myName) || '你';
         if (signNameEl) signNameEl.textContent = myName;
     } else {
-        const partnerName = (typeof settings !== 'undefined' && settings.partnerName) || '对方';
+        const partnerName = window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方');
         if (signNameEl) signNameEl.textContent = partnerName;
     }
 
@@ -443,7 +453,7 @@ window.replyEnvLetter = function() {
         .map(line => '> ' + (line.length > 30 ? line.slice(0, 30) + '…' : line)).join('\n');
     const box = document.getElementById('envelope-input');
     box.value = quote ? quote + '\n\n' : '';
-    box.placeholder = `写给「${(typeof settings !== 'undefined' && settings.partnerName) || '对方'}」…`;
+    box.placeholder = `写给「${window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')}」…`;
     const info2 = document.getElementById('env-reply-time-info');
     if (info2) info2.textContent = '他收到回信后，大概 1-3 小时就会再写给你';
     box.focus();
