@@ -547,6 +547,7 @@ window.CxShared = (function () {
     let cache = [];
     let cachedAt = 0;
     let loading = null;
+    let groupIdCache = [];
 
     function sid() {
         try { if (typeof SESSION_ID !== 'undefined' && SESSION_ID) return SESSION_ID; } catch (e) { }
@@ -617,11 +618,19 @@ window.CxShared = (function () {
     async function refresh() {
         loading = (async function () {
             const out = [];
+            const gids = [];
+            let curIsGroup = false;
             try {
                 const list = (await localforage.getItem(P() + 'sessionList')) || [];
                 for (let i = 0; i < list.length; i++) {
                     const s = list[i];
                     if (!s || !s.id) continue;
+                    /* 群聊是一个场合，不是一个人：不进制名录，不能以群名写信/发朋友圈 */
+                    if (s.type === 'group') {
+                        gids.push(s.id);
+                        if (s.id === sid()) curIsGroup = true;
+                        continue;
+                    }
                     let name = s.name || '梦角';
                     let avatar = '';
                     try {
@@ -632,9 +641,27 @@ window.CxShared = (function () {
                     out.push({ id: s.id, name: name, avatar: avatar, mine: s.id === sid() });
                 }
             } catch (e) { }
-            if (!out.length) {
+            /* 当前就在群会话里：名录改用群成员（各自还是自己那个人），
+               这样朋友圈 / 农场 / 邮箱这些地方出现的是具体的人，不是群名 */
+            if (curIsGroup) {
+                const have = {};
+                out.forEach(function (p) { if (p && p.id) have[p.id] = 1; });
+                const ms = (typeof groupChatSettings !== 'undefined' && groupChatSettings && Array.isArray(groupChatSettings.members))
+                    ? groupChatSettings.members : [];
+                for (let k = 0; k < ms.length; k++) {
+                    const m = ms[k];
+                    if (!m || !m.name) continue;
+                    const mid = m.sid || ('grp_' + k + '_' + sid());
+                    if (have[mid]) continue;
+                    have[mid] = 1;
+                    out.push({ id: mid, name: m.name, avatar: m.avatar || '', mine: false });
+                }
+            }
+
+            if (!out.length && !curIsGroup) {
                 out.push({ id: sid(), name: currentName(), avatar: currentAvatar(), mine: true });
             }
+            groupIdCache = gids;
             cache = out;
             cachedAt = Date.now();
             return cache;
@@ -648,6 +675,9 @@ window.CxShared = (function () {
     }
 
     function snapshot() { return cache.slice(); }
+
+    /* 哪些会话是群：群不能当人用（署名 / 发件人 / 朋友圈） */
+    function groupIds() { return groupIdCache.slice(); }
 
     function others() {
         const me = sid();
@@ -690,9 +720,158 @@ window.CxShared = (function () {
 
     return {
         key: key, adopt: adopt, adoptLA: adoptLA,
-        peers: peers, refresh: refresh, snapshot: snapshot,
+        peers: peers, refresh: refresh, snapshot: snapshot, groupIds: groupIds,
         others: others, byId: byId, nameOfSid: nameOfSid, avatarOfSid: avatarOfSid,
         pickOther: pickOther, current: current,
         myName: myName, currentName: currentName, myAvatar: myAvatar, currentAvatar: currentAvatar, sid: sid
     };
+})();
+
+/* ============================================================
+   群会话里的「他」是谁
+   群聊是一个场合，不是一个人：涉及署名的位置一律取群里固定的
+   某个成员，永远不把群名当成一个人的名字。
+   ============================================================ */
+/* 现在是不是在一个「群」里：群只是把梦角聚在一起的场合，不是成员 */
+window.cxIsGroup = function () {
+    try {
+        const sidNow = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        const gids = (window.CxShared && typeof CxShared.groupIds === 'function') ? CxShared.groupIds() : [];
+        if (sidNow && gids.indexOf(sidNow) >= 0) return true;
+        if (typeof groupChatSettings !== 'undefined' && groupChatSettings && groupChatSettings.enabled) return true;
+    } catch (e) { }
+    return false;
+};
+
+window.cxPartnerName = function (fallback) {
+    const fb = fallback || '对方';
+    try {
+        const sidNow = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        const gids = (window.CxShared && typeof CxShared.groupIds === 'function') ? CxShared.groupIds() : [];
+        if (sidNow && gids.indexOf(sidNow) >= 0) {
+            const fm = (typeof window.cxFocusMember === 'function') ? window.cxFocusMember() : null;
+            if (fm && fm.name) return fm.name;
+            const ms = (typeof groupChatSettings !== 'undefined' && groupChatSettings && Array.isArray(groupChatSettings.members))
+                ? groupChatSettings.members : [];
+            const names = ms.filter(m => m && m.name).map(m => m.name);
+            if (names.length) {
+                let h = 0;
+                for (let i = 0; i < sidNow.length; i++) h = (h * 31 + sidNow.charCodeAt(i)) >>> 0;
+                return names[h % names.length];
+            }
+        }
+    } catch (e) { }
+    try { return (typeof settings !== 'undefined' && settings.partnerName) || fb; } catch (e) { return fb; }
+};
+
+/* ---------- 群里「现在对的是谁」 ---------- */
+window.cxGroupMembers = function () {
+    try {
+        const sidNow = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        const gids = (window.CxShared && typeof CxShared.groupIds === 'function') ? CxShared.groupIds() : [];
+        if (!sidNow || gids.indexOf(sidNow) < 0) return [];
+        if (typeof groupChatSettings === 'undefined' || !groupChatSettings || !Array.isArray(groupChatSettings.members)) return [];
+        return groupChatSettings.members.filter(m => m && m.name);
+    } catch (e) { return []; }
+};
+
+window.cxFocusSid = function () {
+    try {
+        const sidNow = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        if (!sidNow) return '';
+        return localStorage.getItem('groupFocus_' + sidNow) || '';
+    } catch (e) { return ''; }
+};
+
+window.cxSetFocus = function (sid) {
+    try {
+        const sidNow = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        if (!sidNow || !sid) return;
+        localStorage.setItem('groupFocus_' + sidNow, sid);
+    } catch (e) { }
+};
+
+window.cxFocusMember = function () {
+    const ms = window.cxGroupMembers();
+    if (!ms.length) return null;
+    const fs = window.cxFocusSid();
+    if (fs) {
+        const hit = ms.find(m => m.sid === fs);
+        if (hit) return hit;
+    }
+    return null;
+};
+
+/* 群里选一个人（也会把他记成「现在的主页是谁」） */
+window.cxPickMember = function (title, sub) {
+    return new Promise(function (resolve) {
+        const ms = window.cxGroupMembers();
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(20,16,14,.46);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px;';
+        const rows = ms.length ? ms.map(function (m, i) {
+            const av = m.avatar
+                ? '<img src="' + m.avatar + '" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex:0 0 auto;">'
+                : '<div style="width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.06);display:flex;align-items:center;justify-content:center;flex:0 0 auto;"><i class="fas fa-user" style="font-size:13px;opacity:.5;"></i></div>';
+            return '<button data-i="' + i + '" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid rgba(0,0,0,.08);border-radius:14px;background:#fff;cursor:pointer;width:100%;text-align:left;font-family:inherit;">'
+                + av + '<span style="flex:1;font-size:13px;color:#2c2622;">' + String(m.name) + '</span>'
+                + '<i class="fas fa-chevron-right" style="font-size:10px;opacity:.3;"></i></button>';
+        }).join('') : '<div style="padding:18px;text-align:center;font-size:12px;color:#8a8078;">群里还没有成员</div>';
+
+        ov.innerHTML = '<div style="background:#fbf7f2;border-radius:20px;padding:18px;width:100%;max-width:340px;box-shadow:0 24px 70px rgba(0,0,0,.32);">'
+            + '<div style="font-size:14.5px;font-weight:700;color:#2c2622;margin-bottom:5px;">' + (title || '选一个人') + '</div>'
+            + '<div style="font-size:11.5px;color:#8a8078;margin-bottom:13px;line-height:1.65;">' + (sub || '') + '</div>'
+            + '<div style="display:flex;flex-direction:column;gap:7px;max-height:50vh;overflow-y:auto;margin-bottom:12px;">' + rows + '</div>'
+            + '<button id="cxpm-cancel" style="width:100%;padding:10px;border:1px solid rgba(0,0,0,.08);border-radius:14px;background:transparent;color:#8a8078;font-size:13px;cursor:pointer;font-family:inherit;">取消</button>'
+            + '</div>';
+
+        function done(v) { try { ov.remove(); } catch (e) { } resolve(v || null); }
+        ov.addEventListener('click', function (e) { if (e.target === ov) done(null); });
+        document.body.appendChild(ov);
+        ov.querySelector('#cxpm-cancel').onclick = function () { done(null); };
+        Array.prototype.forEach.call(ov.querySelectorAll('button[data-i]'), function (b) {
+            b.onclick = function () {
+                const m = ms[Number(b.dataset.i)] || null;
+                if (m && m.sid) window.cxSetFocus(m.sid);
+                done(m);
+            };
+        });
+    });
+};
+
+/* 跳到某个会话（主页 / 整站内容随之换成那个人） */
+window.cxGoSession = function (sid) {
+    if (!sid) return;
+    try {
+        location.hash = sid;
+        location.reload();
+    } catch (e) { }
+};
+
+/* 群里点「查岗 / 黄牌 / 睡觉」，先问是对谁 */
+(function () {
+    var IDS = ['#patrol-btn', '#yellow-btn', '#sleep-btn'];
+    function ready(fn) {
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
+        else fn();
+    }
+    ready(function () {
+        document.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) return;
+            var b = null;
+            for (var i = 0; i < IDS.length; i++) { b = t.closest(IDS[i]); if (b) break; }
+            if (!b) return;
+            if (!(window.cxIsGroup && window.cxIsGroup())) return;
+            if (window.cxFocusSid && window.cxFocusSid()) return;
+            if (b.dataset && b.dataset.cxPicked) return;
+            e.preventDefault();
+            e.stopPropagation();
+            window.cxPickMember('对谁？', '群里得先说清是对谁查岗、给谁黄牌').then(function (m) {
+                if (!m) return;
+                try { b.dataset.cxPicked = '1'; } catch (err) { }
+                try { b.click(); } catch (err) { }
+                setTimeout(function () { try { delete b.dataset.cxPicked; } catch (err) { } }, 400);
+            });
+        }, true);
+    });
 })();
