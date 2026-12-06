@@ -15,8 +15,8 @@
 
     const APPS = [
         { key: 'chat', icon: 'fa-comment-dots', label: '聊天', action: () => openChatList() },
-        { key: 'profile', icon: 'fa-id-card', label: '他的档案', action: () => openPartnerProfile() },
-        { key: 'hisphone', icon: 'fa-mobile-screen-button', label: '他的手机', action: () => openHisPhone() },
+        { key: 'profile', icon: 'fa-id-card', label: '他的档案', action: () => personGate('profile', () => openPartnerProfile()) },
+        { key: 'hisphone', icon: 'fa-mobile-screen-button', label: '他的手机', action: () => personGate('hisphone', () => openHisPhone()) },
         { key: 'envelope', icon: 'fa-envelope-open-text', label: '信箱', action: () => triggerLegacy('envelope-function') },
         { key: 'moments', icon: 'fa-camera-retro', label: '朋友圈', action: () => openMoments() },
         { key: 'music', icon: 'fa-music', label: '音乐', action: () => openMusicRoom() },
@@ -24,7 +24,7 @@
         { key: 'game', icon: 'fa-gamepad', label: '游戏', action: () => openGameRoom() },
         { key: 'calendar', icon: 'fa-calendar-days', label: '日历', action: () => triggerLegacy('mood-function') },
         { key: 'anniversary', icon: 'fa-heart', label: '纪念日', action: () => triggerLegacy('anniversary-function') },
-        { key: 'farm', icon: 'fa-tractor', label: '农场', action: () => openFarm() },
+        { key: 'farm', icon: 'fa-tractor', label: '农场', action: () => personGate('farm', () => openFarm()) },
         { key: 'shop', icon: 'fa-store', label: '商城', action: () => openShop() },
         { key: 'mailbox', icon: 'fa-at', label: '邮箱', action: () => openMailbox() },
         { key: 'treasure', icon: 'fa-gem', label: '宝贝', action: () => openTreasure() },
@@ -34,10 +34,103 @@
         { key: 'period', icon: 'fa-droplet', label: '经期', action: () => openTool('openPeriod') },
         { key: 'survey', icon: 'fa-clipboard-list', label: '问卷', action: () => openSurvey() },
         { key: 'typewriter', icon: 'fa-keyboard', label: '打字机', action: () => openTypewriter() },
-        { key: 'fish', icon: 'fa-mug-hot', label: '摸鱼', action: () => openHisApp('fish') },
-        { key: 'prob', icon: 'fa-sliders', label: '概率', action: () => openHisApp('prob') },
+        { key: 'fish', icon: 'fa-mug-hot', label: '摸鱼', action: () => personGate('fish', () => openHisApp('fish')) },
+        { key: 'prob', icon: 'fa-sliders', label: '概率', action: () => personGate('prob', () => openHisApp('prob')) },
         { key: 'timegap', icon: 'fa-clock', label: '时差', action: () => openTimeGap() }
     ];
+
+    /* 群里没有「他」：先选一个人，农场 / 他的手机 / 档案都算在这个人身上 */
+    async function personGate(key, fn) {
+        if (!(window.cxIsGroup && window.cxIsGroup())) { fn(); return; }
+        let mem = (window.cxFocusMember && window.cxFocusMember()) || null;
+        if (!mem) {
+            mem = await window.cxPickMember('这是对谁的？', '群只是一个地方，这些要落到具体的某个人身上');
+            if (!mem) return;
+            try { renderHero(); } catch (e) { }
+        }
+        fn();
+    }
+
+    /* 主页显示谁：跟聊天对象分开存，切主页不动聊天 */
+    function readHomeOwner() {
+        try {
+            const raw = localStorage.getItem('cxHomeOwner');
+            if (!raw) return null;
+            const o = JSON.parse(raw);
+            return (o && o.name) ? o : null;
+        } catch (e) { return null; }
+    }
+
+    function setHomeOwner(o) {
+        try {
+            if (!o || !o.name) localStorage.removeItem('cxHomeOwner');
+            else localStorage.setItem('cxHomeOwner', JSON.stringify({ sid: o.sid || '', name: o.name, avatar: o.avatar || '' }));
+        } catch (e) { }
+        try { renderHero(); } catch (e) { }
+        if (typeof window.showNotification === 'function') {
+            window.showNotification(o && o.name ? `主页已换成「${o.name}」` : '主页跟着聊天对象走', 'success', 1800);
+        }
+    }
+
+    /* 右上角三条杠：只换主页是谁，不切聊天对象 */
+    async function openSwitchMenu() {
+        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+        let list = [];
+        try { list = (await localforage.getItem(PFX + 'sessionList')) || []; } catch (e) { list = []; }
+        const members = (window.cxGroupMembers && window.cxGroupMembers()) || [];
+        const owner = readHomeOwner();
+        const ownerSid = owner ? owner.sid : '';
+        const memberSids = members.map(m => m.sid);
+
+        const rows = ['<button data-own="cur" class="hs-sw-row' + (!owner ? ' is-on' : '') + '">'
+            + '<span class="hs-sw-ph"><i class="fas fa-link"></i></span>'
+            + '<b>跟着聊天对象走</b>'
+            + (!owner ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
+            + '</button>'];
+
+        members.forEach(function (m) {
+            rows.push('<button data-own="1" data-sid="' + esc(m.sid) + '" data-name="' + esc(m.name) + '" data-avatar="' + esc(m.avatar || '') + '" class="hs-sw-row' + (m.sid === ownerSid ? ' is-on' : '') + '">'
+                + (m.avatar ? '<img class="hs-sw-av" src="' + esc(m.avatar) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas fa-user"></i></span>')
+                + '<b>' + esc(m.name) + '</b>'
+                + (m.sid === ownerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
+                + '</button>');
+        });
+
+        for (const s of list) {
+            if (!s || !s.id) continue;
+            if (memberSids.indexOf(s.id) >= 0) continue;
+            let st = null;
+            try { st = await localforage.getItem(PFX + s.id + '_chatSettings'); } catch (e) { st = null; }
+            const nm = (st && st.partnerName) || s.name || '未命名';
+            const av = (st && st.partnerAvatar) || '';
+            rows.push('<button data-own="1" data-sid="' + esc(s.id) + '" data-name="' + esc(nm) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (s.id === ownerSid ? ' is-on' : '') + '">'
+                + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas ' + (s.type === 'group' ? 'fa-users' : 'fa-user') + '"></i></span>')
+                + '<b>' + esc(nm) + '</b>'
+                + (s.id === ownerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
+                + '</button>');
+        }
+
+        const ov = document.createElement('div');
+        ov.id = 'hs-sw-modal';
+        ov.innerHTML = '<div class="hs-sw-panel">'
+            + '<div class="hs-sw-title">主页显示谁</div>'
+            + '<div class="hs-sw-sub">只换主页上的人，聊天对象不动，也不用重新加载。</div>'
+            + rows.join('')
+            + '<button id="hs-sw-cancel" class="hs-sw-cancel">关闭</button>'
+            + '</div>';
+        document.body.appendChild(ov);
+
+        function close() { try { ov.remove(); } catch (e) { } }
+        ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+        ov.querySelector('#hs-sw-cancel').onclick = close;
+        Array.prototype.forEach.call(ov.querySelectorAll('[data-own]'), function (b) {
+            b.onclick = function () {
+                if (b.dataset.own === 'cur') setHomeOwner(null);
+                else setHomeOwner({ sid: b.dataset.sid || '', name: b.dataset.name || '', avatar: b.dataset.avatar || '' });
+                close();
+            };
+        });
+    }
 
     const QUOTES = [
         '把日子过成信，一封一封寄给你。',
@@ -71,16 +164,20 @@
         })[c]);
     }
 
+    /* 主页外观是这台设备的，不跟人走：换梦角只该换名字和照片 */
+    function sharedKey(name) {
+        try { if (window.CxShared && typeof CxShared.adopt === 'function') return CxShared.adopt(name); } catch (e) { }
+        return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_' + name;
+    }
+
     function storageKey() {
-        try {
-            return getStorageKey(STORE_KEY);
-        } catch (e) {
-            return (window.APP_PREFIX || 'CHAT_APP_V3_') + STORE_KEY;
-        }
+        return sharedKey(STORE_KEY);
     }
 
     async function loadDate() {
         try {
+            /* 第一次拿到共享键时，把任意一个会话里的旧日期搬过来 */
+            try { if (window.CxShared && CxShared.adoptLA) await CxShared.adoptLA(STORE_KEY); } catch (e) { }
             const v = await localforage.getItem(storageKey());
             if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) togetherDate = v;
         } catch (e) {
@@ -99,11 +196,7 @@
 
     /* ---------------- 自定义图标 ---------------- */
     function iconsKey() {
-        try {
-            return getStorageKey('homeIcons');
-        } catch (e) {
-            return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'homeIcons';
-        }
+        return sharedKey('homeIcons');
     }
 
     function loadIcons() {
@@ -158,11 +251,7 @@
 
     /* ---------------- 主页背景 ---------------- */
     function bgKey() {
-        try {
-            return getStorageKey('homeBg');
-        } catch (e) {
-            return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'homeBg';
-        }
+        return sharedKey('homeBg');
     }
 
     function loadBg() {
@@ -175,12 +264,18 @@
         /* 大图可能被放进了 IndexedDB：先拿小图占位，再异步换成大图 */
         try {
             if (typeof localforage !== 'undefined') {
-                localforage.getItem(bgKey() + '_big').then((v) => {
-                    if (typeof v === 'string' && v.indexOf('data:image') === 0 && v !== bg) {
-                        bg = v;
-                        applyBg();
-                    }
-                }).catch(() => { });
+                (async function () {
+                    try {
+                        /* 共享键里没有就先去老会话键里搬一张（换过人的背景不会丢） */
+                        if (window.CxShared && CxShared.adoptLA) await CxShared.adoptLA('homeBg_big');
+                    } catch (e) { }
+                    localforage.getItem(bgKey() + '_big').then((v) => {
+                        if (typeof v === 'string' && v.indexOf('data:image') === 0 && v !== bg) {
+                            bg = v;
+                            applyBg();
+                        }
+                    }).catch(() => { });
+                })();
             }
         } catch (e) { }
     }
@@ -470,7 +565,10 @@
                 <div class="hs-statusbar">
                     <span id="hs-clock">--:--</span>
                     <span class="hs-sb-mid">传 讯</span>
-                    <span id="hs-date-label"></span>
+                    <span class="hs-sb-right">
+                        <span id="hs-date-label"></span>
+                        <button id="hs-switch-btn" title="主页显示谁"><i class="fas fa-bars"></i></button>
+                    </span>
                 </div>
 
                 <div class="hs-widget hs-hero" id="hs-hero">
@@ -665,7 +763,7 @@
     let heroBgModal = null;
 
     function heroBgKey() {
-        try { return getStorageKey('homeHeroBg'); } catch (e) { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'homeHeroBg'; }
+        return sharedKey('homeHeroBg');
     }
 
     function loadHeroBg() {
@@ -676,12 +774,15 @@
         /* 大图可能在 IndexedDB 里：先占位再升级 */
         try {
             if (typeof localforage !== 'undefined') {
-                localforage.getItem(heroBgKey() + '_big').then((v) => {
-                    if (typeof v === 'string' && v.indexOf('data:image') === 0 && v !== heroBg) {
-                        heroBg = v;
-                        applyHeroBg();
-                    }
-                }).catch(() => { });
+                (async function () {
+                    try { if (window.CxShared && CxShared.adoptLA) await CxShared.adoptLA('homeHeroBg_big'); } catch (e) { }
+                    localforage.getItem(heroBgKey() + '_big').then((v) => {
+                        if (typeof v === 'string' && v.indexOf('data:image') === 0 && v !== heroBg) {
+                            heroBg = v;
+                            applyHeroBg();
+                        }
+                    }).catch(() => { });
+                })();
             }
         } catch (e) { }
     }
@@ -833,7 +934,9 @@
 
     function renderHero() {
         const meAvatar = domAvatar('my-avatar') || settings.myAvatar || '';
-        const taAvatar = domAvatar('partner-avatar') || settings.partnerAvatar || '';
+        const owner = readHomeOwner();
+        const focusMem = (window.cxFocusMember && window.cxFocusMember()) || null;
+        const taAvatar = (owner && owner.avatar) || (focusMem && focusMem.avatar) || domAvatar('partner-avatar') || settings.partnerAvatar || '';
 
         const meBox = document.getElementById('hs-avatar-me');
         const taBox = document.getElementById('hs-avatar-ta');
@@ -843,7 +946,7 @@
         const nameMe = document.getElementById('hs-name-me');
         const nameTa = document.getElementById('hs-name-ta');
         if (nameMe) nameMe.textContent = settings.myName || '我';
-        if (nameTa) nameTa.textContent = settings.partnerName || '梦角';
+        if (nameTa) nameTa.textContent = owner ? owner.name : (focusMem ? focusMem.name : (settings.partnerName || '梦角'));
 
         const num = document.getElementById('hs-days-num');
         if (num) num.textContent = daysTogether();
@@ -1138,6 +1241,9 @@
     }
 
     function bind() {
+        const swBtn = document.getElementById('hs-switch-btn');
+        if (swBtn) swBtn.addEventListener('click', () => { openSwitchMenu(); });
+
         const grid = document.getElementById('hs-pager');
         grid.addEventListener('click', (e) => {
             if (longPressFired) { longPressFired = false; return; }
@@ -1145,7 +1251,10 @@
             if (!btn) return;
             const app = APPS.find(a => a.key === btn.dataset.app);
             if (app) {
-                try { app.action(); } catch (err) { console.error('[home] 打开失败', err); }
+                try {
+                    const r = app.action();
+                    if (r && typeof r.catch === 'function') r.catch(err => console.error('[home] 打开失败', err));
+                } catch (err) { console.error('[home] 打开失败', err); }
             }
         });
 
