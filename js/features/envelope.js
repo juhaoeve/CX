@@ -38,15 +38,23 @@ async function checkEnvelopeStatus() {
     const now = Date.now();
     let changed = false;
     let newReplyLetter = null;
-    envelopeData.outbox.forEach(letter => {
+    for (const letter of envelopeData.outbox) {
         if (letter.status === 'pending' && now >= letter.replyTime) {
             letter.status = 'replied';
-            const replyContent = generateEnvelopeReplyText();
+            /* 回信的人：我回过的来信属于谁，就由谁来写；否则当前梦角 */
+            let replierSid = letter.replySid || '';
+            if (!replierSid && letter.replyTo) {
+                const srcLetter = envelopeData.inbox.find(l => l.id === letter.replyTo);
+                if (srcLetter && srcLetter.fromSid) replierSid = srcLetter.fromSid;
+            }
+            if (!replierSid) replierSid = letter.toSid || '';
+            const replyContent = await generateEnvelopeReplyText(replierSid);
             const replyId = 'reply_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
             const inboxLetter = {
                 id: replyId,
                 refId: letter.id,
                 fromTa: !!letter.replyTo,
+                fromSid: replierSid || '',
                 originalContent: letter.content,
                 content: replyContent,
                 receivedTime: Date.now(),
@@ -62,7 +70,7 @@ async function checkEnvelopeStatus() {
             changed = true;
             playSound('message');
         }
-    });
+    }
     if (changed) {
         saveEnvelopeData();
         if (newReplyLetter) showEnvelopeReplyPopup(newReplyLetter);
@@ -142,8 +150,21 @@ window.openEnvelopeAndViewReply = function(replyId) {
     }, 200);
 };
 
-function generateEnvelopeReplyText() {
-    const sourcePool = [...customReplies];
+async function generateEnvelopeReplyText(sid) {
+    const curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+    let sourcePool = [];
+    /* 谁回这封信，就用谁自己的字卡库 */
+    if (!sid || sid === curSid) {
+        try { if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) sourcePool = customReplies.slice(); } catch (e) { }
+    }
+    if (!sourcePool.length && sid) {
+        try { sourcePool = await window.CardPool.poolFor(sid); } catch (e) { }
+    }
+    if (!sourcePool.length) {
+        try { sourcePool = [...customReplies]; } catch (e) { sourcePool = []; }
+    }
+    sourcePool = sourcePool.filter(s => typeof s === 'string' && s.trim());
+    if (!sourcePool.length) return '';
     const sentenceCount = Math.floor(Math.random() * (12 - 8 + 1)) + 8;
     let replyContent = "";
     for (let i = 0; i < sentenceCount; i++) {
@@ -457,6 +478,7 @@ function handleSendEnvelope() {
         id: newId, content: text,
         sentTime: Date.now(), replyTime,
         status: 'pending',
+        toSid: (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '',
         replyTo: isReply ? replyToId : ''
     });
     if (isReply) {
@@ -475,12 +497,13 @@ function handleSendEnvelope() {
 }
 
 /* ---------- 对方主动寄来的信（由 ta-letter.js 调用） ---------- */
-async function addIncomingLetter(content, fromName) {
+async function addIncomingLetter(content, fromName, fromSid) {
     await loadEnvelopeData();
     const letter = {
         id: 'ta_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
         fromTa: true,
         fromName: String(fromName || '') || 'TA',
+        fromSid: String(fromSid || ''),
         content: String(content || ''),
         receivedTime: Date.now(),
         isNew: true
