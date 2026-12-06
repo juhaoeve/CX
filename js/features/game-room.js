@@ -431,6 +431,8 @@
         try {
             const list = (await localforage.getItem(PFX() + 'sessionList')) || [];
             for (const s of list) {
+                /* 群聊不是人：游戏对手只从单聊角色里挑 */
+                if (s.type === 'group') continue;
                 let name = s.name || '梦角';
                 let avatar = '';
                 try {

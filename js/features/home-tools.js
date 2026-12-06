@@ -142,6 +142,8 @@
         try { list = (await localforage.getItem(PFX() + 'sessionList')) || []; } catch (e) { }
         const out = [];
         for (const s of list) {
+            /* 群聊不是人：作息、步数这些不列群名 */
+            if (s.type === 'group') continue;
             let name = s.name || '未命名';
             try {
                 const st = await localforage.getItem(PFX() + s.id + '_chatSettings');
@@ -303,6 +305,7 @@
     }
 
     function taName() {
+        if (window.cxPartnerName) return window.cxPartnerName('对方');
         try { if (typeof settings !== 'undefined' && settings.partnerName) return settings.partnerName; } catch (e) { }
         return '对方';
     }
@@ -459,6 +462,7 @@
     }
 
     function partnerLabel() {
+        if (window.cxPartnerName) return window.cxPartnerName('梦角');
         try { if (typeof settings !== 'undefined' && settings.partnerName) return settings.partnerName; } catch (e) { }
         return '梦角';
     }

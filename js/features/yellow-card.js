@@ -40,9 +40,7 @@
         })[c]);
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function sessionReady() {
         try { if (typeof SESSION_ID !== 'undefined' && SESSION_ID) return true; } catch (e) { }

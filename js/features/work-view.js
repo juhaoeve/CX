@@ -17,10 +17,7 @@
     const PAGE_MIN = -8;
     const PAGE_MAX = 3;
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
-        catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({

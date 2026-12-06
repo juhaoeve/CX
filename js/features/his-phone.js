@@ -129,10 +129,7 @@
 
     function pad(n) { return String(n).padStart(2, '0'); }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '他'; }
-        catch (e) { return '他'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('他') : (typeof settings !== 'undefined' && settings.partnerName || '他')); }
 
     function myName() {
         try { return (typeof settings !== 'undefined' && settings.myName) || '我'; }
@@ -515,6 +512,10 @@
 
     function meChar() {
         try {
+            /* 群会话里「他」是群里的某个人，不是群名 */
+            if (window.cxPartnerName) {
+                return { id: (typeof SESSION_ID !== 'undefined' ? SESSION_ID : ''), name: window.cxPartnerName('他') };
+            }
             const me = CxShared.current ? CxShared.current() : null;
             if (me && me.name) return { id: me.id || '', name: me.name };
         } catch (e) { }

@@ -46,10 +46,7 @@
         try { localStorage.setItem(key(), JSON.stringify(s)); } catch (e) { }
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
-        catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 

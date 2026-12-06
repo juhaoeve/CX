@@ -23,6 +23,8 @@
 
     function partnerName() {
         const s = S();
+        /* 群聊里不许拿群名当人：取群里固定的某个成员 */
+        if (window.cxPartnerName) return window.cxPartnerName('对方');
         return (s && s.partnerName) || '对方';
     }
 

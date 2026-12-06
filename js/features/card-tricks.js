@@ -29,9 +29,7 @@
         })[c]);
     }
 
-    function partnerName() {
-        try { return (settings && settings.partnerName) || '梦角'; } catch (e) { return '梦角'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('梦角') : (settings && settings.partnerName || '梦角')); }
 
     function allMessages() {
         try { return Array.isArray(messages) ? messages : []; } catch (e) { return []; }

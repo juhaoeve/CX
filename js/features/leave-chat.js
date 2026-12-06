@@ -20,10 +20,7 @@
         myStayChance: 'leaveStay'
     });
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; }
-        catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     /* 群聊里说话的是具体的某个人：名字随机落到群成员身上，不叫群名 */
     function whoName() {

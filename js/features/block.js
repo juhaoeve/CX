@@ -48,9 +48,7 @@
     var ui = { bar: null, txt: null, act: null, mask: null, title: null, sub: null, btns: null, btn: null };
     var askTimer = null;
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')); }
 
     function storeKey() {
         try { return getStorageKey('block'); } catch (e) { return null; }

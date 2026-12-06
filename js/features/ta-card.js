@@ -47,9 +47,7 @@
         try { return getStorageKey('taCard'); } catch (e) { return 'taCard'; }
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function wallet() {
         return (window.WalletFeature && typeof window.WalletFeature.adjust === 'function') ? window.WalletFeature : null;

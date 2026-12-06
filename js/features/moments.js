@@ -74,7 +74,9 @@
     }
 
     function nameOf(author) {
-        return author === 'ta' ? (settings.partnerName || '梦角') : (settings.myName || '我');
+        return author === 'ta'
+            ? (window.cxPartnerName ? window.cxPartnerName('梦角') : (settings.partnerName || '梦角'))
+            : (settings.myName || '我');
     }
 
     /* 共用朋友圈之后，每条动态 / 留言都带自己的署名，不再只有「我」和「TA」两种身份 */

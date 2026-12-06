@@ -38,10 +38,7 @@
         return PFX() + sidNow() + '_partnerProfile';
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '梦角'; }
-        catch (e) { return '梦角'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('梦角') : (typeof settings !== 'undefined' && settings.partnerName || '梦角')); }
 
     function load() {
         let raw = {};

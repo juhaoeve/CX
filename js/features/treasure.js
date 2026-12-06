@@ -33,9 +33,7 @@
         try { return getStorageKey('treasure'); } catch (e) { return 'treasure'; }
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')); }
 
     /* 同一样东西只留一份：礼物看名字+价格，照片看原图，信看正文 */
     function itemKey(it) {

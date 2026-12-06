@@ -35,9 +35,7 @@
         try { return getStorageKey('intimatePay'); } catch (e) { return 'intimatePay'; }
     }
 
-    function partnerName() {
-        try { return (typeof settings !== 'undefined' && settings.partnerName) || '对方'; } catch (e) { return '对方'; }
-    }
+    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')); }
 
     function money(n) {
         const v = Number(n) || 0;
