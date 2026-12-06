@@ -20,18 +20,18 @@
         try { return getStorageKey('taLetterMeta'); } catch (e) { return 'taLetterMeta'; }
     }
 
-    /* 这封信是谁写的：从聊天列表里挑一个 */
+    /* 这封信是谁写的：从聊天列表里挑一个，连他那份字卡库一起带上 */
     function pickSender() {
         try {
             if (window.CxShared) {
                 const list = CxShared.snapshot();
                 if (list.length) {
                     const p = list[Math.floor(Math.random() * list.length)];
-                    if (p && p.name) return p.name;
+                    if (p && p.name) return { sid: p.id || '', name: p.name };
                 }
             }
         } catch (e) { }
-        return partnerName();
+        return { sid: '', name: partnerName() };
     }
 
     function meta() {
@@ -64,9 +64,25 @@
         return String(s).replace(/[\s。！？!?,.，…~～]+$/, '');
     }
 
+    /* 写信的人自己的字卡库：谁的库读谁的，读不到才退回当前会话 */
+    async function poolForSender(sid) {
+        const curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        if (!sid || sid === curSid) {
+            const own = pool();
+            if (own.length) return own;
+        }
+        try {
+            if (window.CardPool && typeof window.CardPool.poolFor === 'function') {
+                const list = await window.CardPool.poolFor(sid);
+                if (list && list.length) return list;
+            }
+        } catch (e) { }
+        return pool();
+    }
+
     /* 把字卡句子拼成一封信 */
-    function buildLetterBody() {
-        const src = pool();
+    async function buildLetterBody(sid) {
+        const src = await poolForSender(sid);
         if (!src.length) {
             return '今天很安静，想跟你说说话，就写了这一封。\n最近还好吗，记得按时吃饭。';
         }
@@ -109,12 +125,12 @@
             const mod = window.Envelope;
             if (!mod || typeof mod.addIncoming !== 'function') return false;
             const who = pickSender();
-            const ok = await mod.addIncoming(buildLetterBody(), who);
+            const ok = await mod.addIncoming(await buildLetterBody(who.sid), who.name, who.sid);
             if (ok) {
                 m.last = Date.now();
                 m.count = Number(m.count || 0) + 1;
                 saveMeta(m);
-                notify('「' + who + '」给你写了一封信，去信箱看看');
+                notify('「' + who.name + '」给你写了一封信，去信箱看看');
             }
             return ok;
         } catch (e) {
