@@ -307,31 +307,40 @@
         return '对方';
     }
 
-    function partnerSay(kind) {
+    async function partnerSay(kind) {
         const now = Date.now();
         const map = sayMap();
         if (now - (Number(map[kind]) || 0) < SAY_CD) return false;
         if (Math.random() > (SAY_CHANCE[kind] == null ? 0.35 : SAY_CHANCE[kind])) return false;
 
+        /* 谁说这句话：群里就随机一个成员，单人就是他本人 */
+        let speakerName = taName();
+        let speakerSid = '';
+        try { if (typeof SESSION_ID !== 'undefined' && SESSION_ID) speakerSid = SESSION_ID; } catch (e) { }
+        try {
+            if (window.GroupRoles && typeof window.GroupRoles.on === 'function' && window.GroupRoles.on()) {
+                const sp = window.GroupRoles.pickSpeaker();
+                if (sp && sp.name) { speakerName = sp.name; speakerSid = sp.sid || ''; }
+            }
+        } catch (e) { }
+
+        /* 只从他自己的字卡库里取；没有卡就不说，不用系统自带的句子 */
         let text = '';
-        try { if (typeof window.pickCardLine === 'function') text = window.pickCardLine(46, null) || ''; } catch (e) { }
-        if (!text) {
-            const fb = {
-                water: ['喝点水吧。', '别忘了杯子。', '水凉了就换一杯。'],
-                meal: ['记得吃饭。', '别又拖到很晚。', '想吃什么？'],
-                steps: ['今天走了不少路。', '少坐一会儿。', '别老待在屋里。'],
-                ledger: ['又花钱了？', '别乱买。', '记着就好。']
-            };
-            const arr = fb[kind] || fb.water;
-            text = arr[Math.floor(Math.random() * arr.length)];
-        }
+        try {
+            if (window.CardPool && typeof window.CardPool.pickFor === 'function' && speakerSid) {
+                text = (await window.CardPool.pickFor(speakerSid, 46, null)) || '';
+            } else if (typeof window.pickCardLine === 'function') {
+                text = window.pickCardLine(46, null) || '';
+            }
+        } catch (e) { text = ''; }
+        if (!text) return false;
 
         map[kind] = now;
         setSayMap(map);
 
         const msg = {
             id: Date.now() + Math.floor(Math.random() * 1000),
-            sender: taName(),
+            sender: speakerName,
             text: text,
             timestamp: new Date(),
             status: 'received',
@@ -339,6 +348,10 @@
             note: null,
             type: 'normal'
         };
+        if (speakerSid && speakerSid !== (typeof SESSION_ID !== 'undefined' ? SESSION_ID : '')) {
+            msg.groupSid = speakerSid;
+            msg.groupName = speakerName;
+        }
         try {
             if (typeof window.addMessage === 'function') window.addMessage(msg);
             else if (typeof addMessage === 'function') addMessage(msg);
