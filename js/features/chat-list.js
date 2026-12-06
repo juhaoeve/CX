@@ -16,6 +16,7 @@
     let built = false;
     let items = [];
     let menuTargetId = null;
+    let createType = 'single';
 
     function esc(str) {
         return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({
@@ -173,6 +174,10 @@
                     <button class="cl-type-btn" data-type="group"><i class="fas fa-users"></i> 群聊</button>
                 </div>
                 <input class="hs-date-input" id="cl-name-input" type="text" maxlength="20" placeholder="例如：梦角1">
+                <div id="cl-pick-box" style="display:none;margin-top:10px;">
+                    <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:7px;">把谁拉进这个群（可以先不选，建好后在群聊设置里补）</div>
+                    <div id="cl-pick-list" style="max-height:31vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div>
+                </div>
                 <div class="hs-modal-actions">
                     <button class="hs-btn" id="cl-cancel-btn">取消</button>
                     <button class="hs-btn hs-btn-primary" id="cl-create-btn">创建</button>
@@ -225,6 +230,39 @@
     async function refresh() {
         items = await collect();
         renderList();
+    }
+
+    /* 建群时列出可以拉进来的梦角（除当前会话外，所有已建过的角色） */
+    async function fillPickList() {
+        const box = document.getElementById('cl-pick-list');
+        if (!box) return;
+        box.innerHTML = '<div style="text-align:center;padding:14px;color:var(--text-secondary);font-size:12px;">读取中…</div>';
+        let sessions = [];
+        try { sessions = (await localforage.getItem(PFX() + 'sessionList')) || []; } catch (e) { sessions = []; }
+        const others = sessions.filter(s => s && s.id && s.id !== SESSION_ID);
+        if (!others.length) {
+            box.innerHTML = '<div style="text-align:center;padding:16px;color:var(--text-secondary);font-size:12px;line-height:1.7;">还没有别的梦角<br>先去新建一个，再来拉群</div>';
+            return;
+        }
+        const rows = [];
+        for (const s of others) {
+            let name = s.name || '未命名';
+            let avatar = null;
+            try {
+                const st = await localforage.getItem(PFX() + s.id + '_chatSettings');
+                if (st && st.partnerName) name = st.partnerName;
+                avatar = await localforage.getItem(PFX() + s.id + '_partnerAvatar');
+            } catch (e) { }
+            rows.push({ sid: s.id, name: name, avatar: avatar || '' });
+        }
+        box.innerHTML = rows.map(r => `
+            <label style="display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--border-color);border-radius:11px;background:var(--primary-bg);cursor:pointer;">
+                <input type="checkbox" data-sid="${esc(r.sid)}" data-name="${esc(r.name)}" style="accent-color:var(--accent-color);width:15px;height:15px;flex-shrink:0;">
+                ${r.avatar
+                    ? `<img src="${esc(r.avatar)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;">`
+                    : `<div style="width:28px;height:28px;border-radius:50%;background:rgba(var(--accent-color-rgb),.15);display:flex;align-items:center;justify-content:center;"><i class="fas fa-user" style="font-size:11px;color:var(--accent-color);"></i></div>`}
+                <span style="flex:1;font-size:12.5px;color:var(--text-primary);">${esc(r.name)}</span>
+            </label>`).join('');
     }
 
     /* ---------------- 动作 ---------------- */
@@ -308,7 +346,7 @@
         await softSwitch(id);                    // 不刷新页面
     }
 
-    async function createSession(name, type) {
+    async function createSession(name, type, picked) {
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         let list = [];
         try {
@@ -327,12 +365,23 @@
         } catch (e) { console.warn('[chatlist] 初始化设置失败', e); }
 
         if (type === 'group') {
+            /* 建群时勾选的人直接进群：name / sid / 头像都照他们自己的来 */
+            const members = [];
+            for (const p of (Array.isArray(picked) ? picked : [])) {
+                if (!p || !p.sid) continue;
+                let avatar = null;
+                try { avatar = await localforage.getItem(PFX() + p.sid + '_partnerAvatar'); } catch (e) { }
+                const mid = 'gcm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+                const ref = 'gca_' + mid;
+                members.push({ name: p.name || '成员', id: mid, sid: p.sid, avatarRef: ref, avatar: avatar || null });
+                try { if (window.localforage) await localforage.setItem(ref, avatar || null); } catch (e) { }
+            }
             try {
                 localStorage.setItem(groupKeyOf(id), JSON.stringify({
                     enabled: true,
                     showAvatar: true,
                     showName: true,
-                    members: []
+                    members: members.map(m => ({ name: m.name, id: m.id, sid: m.sid, avatarRef: m.avatarRef }))
                 }));
             } catch (e) { console.warn('[chatlist] 群聊初始化失败', e); }
         }
@@ -446,7 +495,6 @@
 
         // 新建弹窗
         const createModal = document.getElementById('cl-create-modal');
-        let createType = 'single';
         document.getElementById('cl-type-row').addEventListener('click', (e) => {
             const btn = e.target.closest('[data-type]');
             if (!btn) return;
@@ -454,6 +502,10 @@
             document.querySelectorAll('#cl-type-row .cl-type-btn').forEach(b => {
                 b.classList.toggle('active', b.dataset.type === createType);
             });
+            /* 选了群聊，就在写名字下面把能拉的人列出来 */
+            const pickBox = document.getElementById('cl-pick-box');
+            if (pickBox) pickBox.style.display = createType === 'group' ? 'block' : 'none';
+            if (createType === 'group') fillPickList();
         });
         document.getElementById('cl-cancel-btn').addEventListener('click', () => createModal.classList.add('cl-hidden'));
         createModal.addEventListener('click', (e) => { if (e.target === createModal) createModal.classList.add('cl-hidden'); });
@@ -465,8 +517,15 @@
                 showNotification('给它起个名字吧', 'warning', 2000);
                 return;
             }
+            let picked = [];
+            if (createType === 'group') {
+                picked = Array.prototype.slice
+                    .call(document.querySelectorAll('#cl-pick-list input[type=checkbox]'))
+                    .filter(c => c.checked)
+                    .map(c => ({ sid: c.dataset.sid, name: c.dataset.name }));
+            }
             createModal.classList.add('cl-hidden');
-            createSession(name, createType);
+            createSession(name, createType, picked);
         };
         document.getElementById('cl-create-btn').addEventListener('click', doCreate);
         document.getElementById('cl-name-input').addEventListener('keydown', (e) => {
@@ -501,6 +560,14 @@
     function openCreate() {
         const modal = document.getElementById('cl-create-modal');
         const input = document.getElementById('cl-name-input');
+        createType = 'single';
+        document.querySelectorAll('#cl-type-row .cl-type-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.type === 'single');
+        });
+        const box = document.getElementById('cl-pick-box');
+        if (box) box.style.display = 'none';
+        const list = document.getElementById('cl-pick-list');
+        if (list) list.innerHTML = '';
         input.value = '';
         modal.classList.remove('cl-hidden');
         setTimeout(() => input.focus(), 220);
