@@ -10905,3 +10905,70 @@ html[data-theme="dark"] #moments-sheet .mm-cover-sign:empty::before {
 #moments-sheet .mm-compose {
     padding-top: 97px;
 }
+/* ---------- 朋友圈封面：长按弹条 + 防系统长按菜单 ---------- */
+#moments-sheet .mm-cover {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+}
+
+#moments-sheet #mm-cover-ask {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    z-index: 40;
+    transform: translateX(-50%);
+    width: min(520px, 100vw);
+    display: flex;
+    gap: 10px;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+    background: #fff;
+    border-top: 1px solid #ececec;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, .14);
+    animation: mmAskUp .18s ease;
+}
+
+@keyframes mmAskUp {
+    from { transform: translate(-50%, 14px); opacity: 0; }
+    to { transform: translate(-50%, 0); opacity: 1; }
+}
+
+#moments-sheet #mm-cover-ask button {
+    flex: 1 1 0;
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 15px;
+    letter-spacing: 1px;
+    cursor: pointer;
+}
+
+#moments-sheet #mm-cover-ask button[data-act="pick"] {
+    background: #111;
+    color: #fff;
+    font-weight: 600;
+}
+
+#moments-sheet #mm-cover-ask button[data-act="cancel"] {
+    background: #f2f2f2;
+    color: #333;
+}
+
+html[data-theme="dark"] #moments-sheet #mm-cover-ask {
+    background: #121212;
+    border-top-color: #242424;
+}
+
+html[data-theme="dark"] #moments-sheet #mm-cover-ask button[data-act="pick"] {
+    background: #f2f2f2;
+    color: #111;
+}
+
+html[data-theme="dark"] #moments-sheet #mm-cover-ask button[data-act="cancel"] {
+    background: #1e1e1e;
+    color: #ddd;
+}

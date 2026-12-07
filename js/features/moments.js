@@ -309,6 +309,53 @@
         inp.click();
     }
 
+    /* 长按 / 右键 / 双击都先弹一个极简小条。
+       原因：iOS 不允许在定时器回调里直接打开文件选择，必须借一次真实点击，
+       否则长按看起来毫无反应。 */
+    function askCover() {
+        const old = document.getElementById('mm-cover-ask');
+        if (old) { old.remove(); return; }
+        const box = document.createElement('div');
+        box.id = 'mm-cover-ask';
+        box.innerHTML = '<button type="button" data-act="pick">更换封面</button>' +
+            '<button type="button" data-act="cancel">取消</button>';
+        (sheet || document.body).appendChild(box);
+        box.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-act]');
+            if (!b) return;
+            const act = b.dataset.act;
+            box.remove();
+            if (act === 'pick') pickCover();
+        });
+    }
+
+    function bindCover() {
+        const coverEl = document.getElementById('mm-cover');
+        if (!coverEl || coverEl.dataset.bound) return;
+        coverEl.dataset.bound = '1';
+
+        let lp = null;
+        const clearLp = () => { if (lp) { clearTimeout(lp); lp = null; } };
+        const startLp = (e) => {
+            const t = e.target;
+            if (!t || !t.tagName) return;
+            if (t.closest && (t.closest('#mm-cover-av') || t.closest('#mm-cover-sign') || t.closest('#mm-cover-ask'))) return;
+            if (t.tagName === 'INPUT' || t.tagName === 'BUTTON') return;
+            clearLp();
+            lp = setTimeout(() => { lp = null; askCover(); }, 420);
+        };
+        coverEl.addEventListener('pointerdown', startLp);
+        coverEl.addEventListener('touchstart', startLp, { passive: true });
+        ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach(ev => {
+            coverEl.addEventListener(ev, clearLp, { passive: true });
+        });
+        coverEl.addEventListener('contextmenu', (e) => { e.preventDefault(); askCover(); });
+        coverEl.addEventListener('dblclick', (e) => { e.preventDefault(); askCover(); });
+
+        const signEl = document.getElementById('mm-cover-sign');
+        if (signEl) signEl.addEventListener('click', editSign);
+    }
+
     /* 点签名：就地改 */
     function editSign() {
         const el = document.getElementById('mm-cover-sign');
@@ -407,23 +454,6 @@
         bound = true;
 
         document.getElementById('mm-close-btn').addEventListener('click', close);
-
-        /* 封面：长按 550ms 换背景，桌面右键也算 */
-        const coverEl = document.getElementById('mm-cover');
-        if (coverEl) {
-            let lp = null;
-            const clearLp = () => { if (lp) { clearTimeout(lp); lp = null; } };
-            coverEl.addEventListener('pointerdown', (e) => {
-                if (e.target.closest('#mm-cover-av') || e.target.closest('#mm-cover-sign')) return;
-                if (e.target.tagName === 'INPUT') return;
-                clearLp();
-                lp = setTimeout(() => { lp = null; pickCover(); }, 550);
-            });
-            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => coverEl.addEventListener(ev, clearLp));
-            coverEl.addEventListener('contextmenu', (e) => { e.preventDefault(); pickCover(); });
-        }
-        const signEl = document.getElementById('mm-cover-sign');
-        if (signEl) signEl.addEventListener('click', editSign);
 
         sheet.addEventListener('click', (e) => {
             if (e.target === sheet) close();
@@ -751,6 +781,7 @@
     async function open() {
         buildSheet();
         bindOnce();
+        bindCover();
         /* 先把所有梦角的名字和头像拿回来，列表里才认得出是谁发的 */
         try { if (window.CxShared) await CxShared.peers(); } catch (e) { }
         await load();
