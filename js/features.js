@@ -186,20 +186,40 @@
 
 (function() {
     var KEY = 'keepaliveAudioEnabled';
-    var SRC = 'https://img.heliar.top/file/1772885159972_silence.m4a';
     var _audio = null;
     var _unlockBound = false;
 
     function _get() { return localStorage.getItem(KEY) === 'true'; }
 
+    /* 本地现造一段几乎无声的循环音频（4Hz 正弦，振幅 1/32768，听不见但不等于死静音），
+       不走任何网络，避免外链失效再挂一次 */
+    function _makeSilenceUrl() {
+        var sr = 8000, sec = 2, n = sr * sec;
+        var buf = new ArrayBuffer(44 + n * 2);
+        var dv = new DataView(buf);
+        function ws(off, s) { for (var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
+        ws(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); ws(8, 'WAVE');
+        ws(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+        ws(36, 'data'); dv.setUint32(40, n * 2, true);
+        for (var i = 0; i < n; i++) {
+            var v = Math.sin(2 * Math.PI * 4 * i / sr) >= 0 ? 1 : -1;
+            dv.setInt16(44 + i * 2, v, true);
+        }
+        try { return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })); } catch (e) { return ''; }
+    }
+
     function _createAudio() {
         if (_audio) return _audio;
-        _audio = new Audio(SRC);
+        var src = _makeSilenceUrl();
+        if (!src) return null;
+        _audio = new Audio(src);
         _audio.loop   = true;
         _audio.volume = 0.01;
         _audio.preload = 'auto';
         _audio.addEventListener('play',  function(){ _setUI(true);  });
         _audio.addEventListener('pause', function(){ _setUI(false); });
+        _audio.addEventListener('ended', function(){ try { _audio.play(); } catch (e) { } });
         return _audio;
     }
 
@@ -225,6 +245,7 @@
 
     function _start() {
         var a = _createAudio();
+        if (!a) { _setUI(false); return; }
         var p = a.play();
         if (p && p.then) {
             p.catch(function(){
@@ -262,6 +283,13 @@
             _audio.play().catch(function(){});
         }
     });
+
+    /* 被系统悄悄暂停了也踹一脚回来，别一直显示"没保活" */
+    setInterval(function(){
+        if (_get() && _audio && _audio.paused && document.visibilityState === 'visible') {
+            _audio.play().catch(function(){});
+        }
+    }, 15000);
 
     document.addEventListener('DOMContentLoaded', function(){
         _setUI(false);

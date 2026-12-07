@@ -1,6 +1,6 @@
 /* bg-alive.js —— 切到后台也接着聊
-   1) 后台靠 Worker 心跳按「窗口」掷概率：一个 10 分钟窗口最多找他一次
-   2) 回到前台 / 页面被系统回收后重开：按同样的窗口把不在的这段时间补上，最多 3 句
+   1) 后台靠 Worker 心跳按「窗口」掷概率：一个 10 分钟窗口最多找他一次，消息时间就是当时
+   2) 回到前台 / 页面被系统回收后重开：不补发任何旧消息（免得冒出几条时间是几小时前的话）
    3) 记住你停在聊天页还是主页、聊天滚到哪，重开时回到原处，不像是"被刷新了"
 */
 (function () {
@@ -124,28 +124,13 @@
     function catchUp() {
         ensureState();
         var now = Date.now();
-        var from = Number(st.hiddenAt || st.lastSeen || 0);
-        if (!from || from > now) return 0;
-        var gap = now - from;
-        if (gap < CFG.minGap) return 0;
-
-        var startIdx = winIdx(from);
-        var endIdx = winIdx(now);
-        var n = 0;
-        for (var i = startIdx; i <= endIdx && n < CFG.catchMax; i++) {
-            var wStart = i * CFG.slotMs;
-            var wEnd = wStart + CFG.slotMs;
-            if (wEnd < from) continue;                  // 这个窗口在你离开前就结束了
-            var lo = Math.max(from, wStart);
-            var span = Math.min(CFG.slotMs, wEnd - lo);
-            var ts = lo + Math.random() * span * 0.7;
-            if (ts > now) ts = now;
-            n += roll(i, ts);
-        }
+        /* 不再补发「带旧时间」的消息：离开的这段时间就当没发生，
+           回来不会突然冒出一条时间是两小时前的字卡。
+           只把时间戳推平，免得下次重复算。 */
         st.hiddenAt = 0;
         st.lastSeen = now;
         save();
-        return n;
+        return 0;
     }
 
     /* ---------- 后台心跳 ---------- */
