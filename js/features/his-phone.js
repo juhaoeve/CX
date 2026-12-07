@@ -39,7 +39,7 @@
        否则刷新回来读到的是真存档，改过的东西（比如锁屏密码）就像没改过 */
     function storeKey() {
         try {
-            const k = getStorageKey(STORE_NAME);
+            const k = hpKey(STORE_NAME);
             return k || null;
         } catch (e) { return null; }
     }
@@ -129,7 +129,7 @@
 
     function pad(n) { return String(n).padStart(2, '0'); }
 
-    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('他') : (typeof settings !== 'undefined' && settings.partnerName || '他')); }
+    function partnerName() { return hpName(); }
 
     function myName() {
         try { return (typeof settings !== 'undefined' && settings.myName) || '我'; }
@@ -137,7 +137,7 @@
     }
 
     function partnerAvatar() {
-        try { return (typeof settings !== 'undefined' && settings.partnerAvatar) || ''; } catch (e) { return ''; }
+        return hpAvatar();
     }
 
     function myAvatar() {
@@ -244,7 +244,7 @@
 
     function chatEntries() {
         const out = [];
-        const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
+        const list = msgList();
         list.forEach((m) => {
             if (!m) return;
             if (m.type === 'system' || m.sender === 'system' || m.sender == null) return;
@@ -512,12 +512,8 @@
 
     function meChar() {
         try {
-            /* 群会话里「他」是群里的某个人，不是群名 */
-            if (window.cxPartnerName) {
-                return { id: (typeof SESSION_ID !== 'undefined' ? SESSION_ID : ''), name: window.cxPartnerName('他') };
-            }
-            const me = CxShared.current ? CxShared.current() : null;
-            if (me && me.name) return { id: me.id || '', name: me.name };
+            /* 群会话里「他」是群里的某个人，不是群名；主页换了人、从聊天点进来也跟着换 */
+            return { id: hpSid(), name: hpName() };
         } catch (e) { }
         return { id: (typeof SESSION_ID !== 'undefined' ? SESSION_ID : ''), name: (settings && settings.partnerName) || '他' };
     }
@@ -577,9 +573,17 @@
         return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
     }
 
+    /* 一张表存所有人，但翻的时候只看主页上这一位的 */
+    function fishMine() {
+        const all = fishAll();
+        const me = meChar();
+        if (!me.id) return all;
+        return all.filter(f => !f.sid || f.sid === me.id);
+    }
+
     function fishToday() {
         const now = Date.now();
-        return fishAll().filter(f => sameDay(f.ts, now)).length;
+        return fishMine().filter(f => sameDay(f.ts, now)).length;
     }
 
     function fishDayLabel(ts) {
@@ -638,7 +642,7 @@
         if (!screen) return;
         const list = screen.querySelector('#hp-fish-list');
         if (!list) return;
-        const all = fishAll();
+        const all = fishMine();
         const cnt = screen.querySelector('#hp-fish-count');
         if (cnt) cnt.textContent = all.length ? ('今天 ' + fishToday() + ' 次 · 一共 ' + all.length + ' 次') : '他今天走神几次';
         const sw = screen.querySelector('#hp-fish-auto');
@@ -827,7 +831,7 @@
     }
 
     function albumKey() {
-        try { return getStorageKey('hisAlbum'); } catch (e) { return 'hisAlbum'; }
+        try { return hpKey('hisAlbum'); } catch (e) { return 'hisAlbum'; }
     }
 
     function loadAlbum() {
@@ -872,7 +876,7 @@
     /* 每张聊天照片只掷一次骰子：他可能收，也可能随手划过去（表情包不参与） */
     function syncAlbumPicks() {
         if (!albumLoaded) return;
-        const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
+        const list = msgList();
         let changed = false;
         list.forEach((m) => {
             if (!m || m.recalled || !m.image) return;
@@ -899,7 +903,7 @@
             seenSrc[key] = 1;
             out.push(p);
         };
-        const list = (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
+        const list = msgList();
         list.forEach((m) => {
             if (!m || m.recalled || !m.image) return;
             if (m.sender !== 'user') return;
@@ -1753,9 +1757,66 @@
         return screen;
     }
 
+    /* ---------- 这台手机是谁的 ---------- */
+    /* 从聊天里点「他没发出去的那句」进来时，先按对面这个人算，不管主页选的是谁；
+       从主页进来则清空，用主页选的那位 */
+    let sidOverride = '';
+
+    function hpSid() {
+        if (sidOverride) return sidOverride;
+        return (window.cxViewSid ? window.cxViewSid() : ((typeof SESSION_ID !== 'undefined') ? SESSION_ID : ''));
+    }
+
+    function hpKey(base) {
+        const sid = hpSid();
+        if (!sid) return null;
+        return (window.APP_PREFIX || 'CHAT_APP_V3_') + sid + '_' + base;
+    }
+
+    function hpOnChatPartner() {
+        return !!sidOverride && sidOverride === ((typeof SESSION_ID !== 'undefined') ? SESSION_ID : '');
+    }
+
+    function hpName() {
+        if (hpOnChatPartner() && window.cxPartnerName) return window.cxPartnerName('他');
+        return (window.cxViewName ? window.cxViewName('他') : ((typeof settings !== 'undefined' && settings.partnerName) || '他'));
+    }
+
+    function hpAvatar() {
+        if (hpOnChatPartner()) return (typeof settings !== 'undefined' && settings.partnerAvatar) || '';
+        return (window.cxViewAvatar ? window.cxViewAvatar() : ((typeof settings !== 'undefined' && settings.partnerAvatar) || ''));
+    }
+
     /* ---------- 开关 ---------- */
-    function open() {
+    /* 主页换了人：他手机里的聊天要显示那个人的，不是当前会话的 */
+    let viewMsgs = null;
+
+    function msgList() {
+        if (viewMsgs) return viewMsgs;
+        return (typeof messages !== 'undefined' && Array.isArray(messages)) ? messages : [];
+    }
+
+    function loadViewMsgs() {
+        viewMsgs = null;
+        const sid = hpSid();
+        const cur = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        if (!sid || sid === cur) return;
+        try {
+            const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+            localforage.getItem(PFX + sid + '_chatMessages').then(function (arr) {
+                if (!Array.isArray(arr)) return;
+                viewMsgs = arr;
+                try { if (view === 'chat') renderChat(true); } catch (e) { }
+                try { if (view === 'home') renderHome(); } catch (e) { }
+            }).catch(function () { });
+        } catch (e) { }
+    }
+
+    function open(keepSid) {
+        /* 从主页点进来：这台手机属于主页选的那位；从聊天点进来则沿用那个人 */
+        if (!keepSid) sidOverride = '';
         load();
+        loadViewMsgs();
         fishMigrateLegacy();
         build();
         buf = '';
@@ -1822,6 +1883,21 @@
     window.HisPhone = {
         open: open,
         close: close,
+        /* 指定这是谁的手机（主页换了人 / 群里选中了谁 / 主聊天点失败字卡） */
+        openAs: function (sid) {
+            sidOverride = String(sid || '');
+            open(true);
+        },
+        openAppAs: function (app, sid) {
+            sidOverride = String(sid || '');
+            open(true);
+            unlocked = true;
+            buf = '';
+            const ok = ['chat', 'notes', 'album', 'fish', 'prob'];
+            const v = ok.indexOf(app) !== -1 ? app : 'home';
+            if (v === 'fish' || v === 'prob') screen.classList.add('hp-standalone');
+            showView(v);
+        },
         /* 主页快捷入口：直接落到某个应用，不再走锁屏 */
         openApp: function (app) {
             open();
@@ -1837,6 +1913,8 @@
         pushFailed: function (text) {
             const t = String(text || '').trim();
             if (!t) return '';
+            /* 这条属于正在聊的这个人，不是主页上挂着的那位 */
+            sidOverride = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
             load();
             const rec = { id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() };
             S.failed.push(rec);
@@ -1848,8 +1926,12 @@
         openFocus: function (id) {
             const want = String(id || '');
             pendingFocus = want;
+            /* 和谁聊天就开谁的手机，哪怕主页显示的是别人 */
+            sidOverride = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
             /* 手机正开着（已经开过锁）：直接翻到聊天里那一条 */
             if (screen && !screen.classList.contains('hp-hidden') && unlocked) {
+                load();
+                loadViewMsgs();
                 showView('chat');
                 const go = pendingFocus;
                 pendingFocus = '';
@@ -1857,7 +1939,7 @@
                 return;
             }
             /* 锁着就照常开手机，按完密码自动进聊天定位 */
-            open();
+            open(true);
         },
         /* 他从相册里随手抽一张（主聊天里「发张照片」用）；avoid 传上一张的 src，免得连着发同一张 */
         randomPhoto: function (avoid) {

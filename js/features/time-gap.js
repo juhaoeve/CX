@@ -12,7 +12,7 @@
     const DEFAULT_OFF = 60;
     const MIN_GAP = 120;
 
-    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('他') : (typeof settings !== 'undefined' && settings.partnerName || '他')); }
+    function partnerName() { return (window.cxViewName ? window.cxViewName('他') : (typeof settings !== 'undefined' && settings.partnerName || '他')); }
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -47,9 +47,26 @@
         return '刚过零点';
     }
 
-    /* ---------- 那个固定的偏移 ---------- */
+    /* ---------- 那个固定的偏移：按人存，主页换了人时间也跟着换 ---------- */
+    function offKey() {
+        try { return window.cxViewKey ? window.cxViewKey('partnerOffset') : ''; } catch (e) { return ''; }
+    }
+
     function readOff() {
         try {
+            const k = offKey();
+            if (k) {
+                const raw = localStorage.getItem(k);
+                if (raw !== null && raw !== '') {
+                    const v = Number(raw);
+                    if (isFinite(v) && Math.abs(v) <= 840) return v;
+                }
+            }
+        } catch (e) { }
+        try {
+            /* 老存档只存在当前会话的 settings 里，只有看的就是他时才认 */
+            const sidNow = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+            if (window.cxViewSid && window.cxViewSid() !== sidNow) return null;
             if (typeof settings === 'undefined' || !settings) return null;
             const v = Number(settings.partnerOffset);
             if (isFinite(v) && Math.abs(v) <= 840) return v;
@@ -57,9 +74,20 @@
         return null;
     }
 
+    /* 还没有过偏移：按名字给一个稳的，不同的人不一样 */
+    function fallbackOff() {
+        const nm = partnerName();
+        let h = 0;
+        for (let i = 0; i < nm.length; i++) h = (h * 31 + nm.charCodeAt(i)) >>> 0;
+        const mine = myOffset();
+        const pool = [];
+        for (let o = -720; o <= 840; o += 30) if (Math.abs(o - mine) >= MIN_GAP) pool.push(o);
+        return pool.length ? pool[h % pool.length] : DEFAULT_OFF;
+    }
+
     function currentOff() {
         const v = readOff();
-        return v === null ? DEFAULT_OFF : v;
+        return v === null ? fallbackOff() : v;
     }
 
     function pickOff(avoid) {
@@ -75,13 +103,18 @@
     }
 
     function writeOff(v) {
+        const n = Number(v);
+        if (!isFinite(n) || Math.abs(n) > 840) return;
         try {
-            if (typeof settings === 'undefined' || !settings) return;
-            const n = Number(v);
-            if (!isFinite(n) || Math.abs(n) > 840) return;
-            settings.partnerOffset = n;
-            if (typeof saveData === 'function') saveData();
-            else if (typeof window.saveData === 'function') window.saveData();
+            const k = offKey();
+            if (k) localStorage.setItem(k, String(n));
+        } catch (e) { }
+        try {
+            if (typeof settings !== 'undefined' && settings) {
+                settings.partnerOffset = n;
+                if (typeof saveData === 'function') saveData();
+                else if (typeof window.saveData === 'function') window.saveData();
+            }
         } catch (e) { }
     }
 
@@ -130,10 +163,7 @@
                         <b>时差</b>
                         <span>${esc(partnerName())} · 那边几点</span>
                     </div>
-                    <div class="cx-head-act">
-                        <button class="cx-dots-btn" data-owner-dots="1" title="换一个梦角"><i class="fas fa-ellipsis"></i></button>
-                        <button class="tg-x" id="tg-x"><i class="fas fa-xmark"></i></button>
-                    </div>
+                    <button class="tg-x" id="tg-x"><i class="fas fa-xmark"></i></button>
                 </div>
                 <div id="tg-body"></div>
             </div>`;

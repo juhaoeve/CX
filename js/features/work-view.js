@@ -17,7 +17,7 @@
     const PAGE_MIN = -8;
     const PAGE_MAX = 3;
 
-    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
+    function partnerName() { return (window.cxViewName ? window.cxViewName('对方') : (typeof settings !== 'undefined' && settings.partnerName || '对方')); }
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -26,7 +26,7 @@
     }
 
     function confKey() {
-        try { return getStorageKey('workView'); } catch (e) { return 'workView'; }
+        try { return window.cxViewKey('workView'); } catch (e) { return 'workView'; }
     }
 
     function loadConf() {

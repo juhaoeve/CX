@@ -584,14 +584,38 @@
         return b;
     }
 
+    /* 群里这两项一律不出现：包括已经挂上去的、被挪进「更多工具」面板的 */
+    const GROUP_HIDE_IDS = ['patrol-btn', 'sleep-btn', 'patrol-btn-extra', 'sleep-btn-extra'];
+    function hideGroupOnly() {
+        GROUP_HIDE_IDS.forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+        });
+        Array.prototype.forEach.call(
+            document.querySelectorAll('#tools-pager [id="patrol-btn"], #tools-pager [id="sleep-btn"]'),
+            function (el) { if (el && el.parentNode) el.parentNode.removeChild(el); }
+        );
+    }
+    let groupWatchTimer = null;
+    function startGroupWatch() {
+        if (groupWatchTimer) return;
+        let n = 0;
+        groupWatchTimer = setInterval(function () {
+            n++;
+            const g = !!(window.cxIsGroup && window.cxIsGroup());
+            if (g) hideGroupOnly();
+            if (g || n >= 15) { clearInterval(groupWatchTimer); groupWatchTimer = null; }
+        }, 400);
+    }
+
     function mount() {
         const area = document.querySelector('.input-area');
         if (!area) return false;
         // 按钮统一挂在输入条上层的工具行里
         const host = document.getElementById('input-tools') || area;
-        /* 群里也挂上：点的时候先问这次是对谁（utils.js 里统一拦） */
+        /* 群里不挂查岗 / 睡觉：群里只留黄牌（黄牌每次会先问罚谁） */
         const isGroup = !!(window.cxIsGroup && window.cxIsGroup());
-        if (!document.getElementById('patrol-btn')) {
+        if (!isGroup && !document.getElementById('patrol-btn')) {
             const b = mkBtn('patrol-btn', 'fa-magnifying-glass', '查岗（定位 / 状态 / 手机）');
             b.addEventListener('click', (e) => { e.preventDefault(); openPatrol(b); });
             host.appendChild(b);
@@ -604,7 +628,7 @@
             });
             host.appendChild(b2);
         }
-        if (!document.getElementById('sleep-btn')) {
+        if (!isGroup && !document.getElementById('sleep-btn')) {
             const b3 = mkBtn('sleep-btn', 'fa-bed', '提醒起床 / 睡觉');
             b3.addEventListener('click', (e) => { e.preventDefault(); openSleep(b3); });
             host.appendChild(b3);
@@ -612,6 +636,7 @@
         // 折叠「更多」面板里的第二层入口
         const grid = document.querySelector('#collapsed-extras-panel .collapsed-extras-inner > div');
         if (grid && !document.getElementById('patrol-btn-extra')) {
+            if (!isGroup) {
             const e1 = document.createElement('button');
             e1.className = 'collapsed-extra-btn';
             e1.id = 'patrol-btn-extra';
@@ -625,6 +650,7 @@
                 openPatrol(e1);
             });
             grid.appendChild(e1);
+            }
 
             const e2 = document.createElement('button');
             e2.className = 'collapsed-extra-btn';
@@ -652,8 +678,12 @@
                 if (exp) exp.classList.remove('open');
                 openSleep(e3);
             });
-            grid.appendChild(e3);
+            if (!isGroup) grid.appendChild(e3);
         }
+        /* 群判定要读会话表（异步），刚刷新时可能还没准备好：
+           先照当时的判断挂，随后连着复查，一旦确认是群就把这两项撤干净 */
+        if (isGroup) hideGroupOnly();
+        else startGroupWatch();
         return true;
     }
 
@@ -674,6 +704,13 @@
             if (e.target.closest('.patrol-menu')) return;
             if (e.target.closest('#patrol-btn, #patrol-btn-extra, #sleep-btn, #sleep-btn-extra')) return;
             closePatrol();
+        });
+        /* 不重载就换了会话时，也把群里的这两项收干净 */
+        window.addEventListener('hashchange', () => {
+            setTimeout(() => {
+                if (window.cxIsGroup && window.cxIsGroup()) hideGroupOnly();
+                else { mount(); restoreSwap(); startGroupWatch(); }
+            }, 900);
         });
     }
 

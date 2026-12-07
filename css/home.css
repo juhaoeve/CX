@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    home.css —— 主页（手机主屏）与 朋友圈 样式
    依赖 styles.css 中的主题变量：--primary-bg / --secondary-bg
    --text-primary / --text-secondary / --border-color
@@ -10006,3 +10006,853 @@ html[data-theme="dark"] .tw-key {
 /* 换到邮件详情时别让浏览器的「滚动锚定」把位置拽回去（v1211cm） */
 #mail-screen .mb-body{overflow-anchor:none;}
 #mail-screen .mb-comp-body{min-height:96px;}
+/* ============================================================
+   朋友圈：上面是自己的主页封面（头像 + 名字），下面是动态
+   ============================================================ */
+.mm-panel {
+    position: relative;
+}
+
+.mm-cover {
+    position: relative;
+    flex: 0 0 auto;
+    height: 156px;
+    background: #eee3da;
+}
+
+.mm-panel {
+    width: 100%;
+    max-width: min(520px, 100vw);
+    box-sizing: border-box;
+}
+
+.mm-cover-img {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(120% 95% at 82% 6%, rgba(255, 255, 255, .8) 0%, rgba(255, 255, 255, 0) 52%), linear-gradient(140deg, #f3ebe4 0%, #e4d3c5 46%, #d2bba9 100%);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.mm-cover-fade {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(to bottom,
+        rgba(120, 96, 78, .10) 0%,
+        rgba(120, 96, 78, 0) 42%,
+        rgba(120, 96, 78, .06) 100%);
+}
+
+.mm-cover-me {
+    position: static;
+}
+
+/* 名字落在封面左下，头像压在右下角 */
+.mm-cover-name {
+    position: absolute;
+    right: 96px;
+    bottom: 26px;
+    z-index: 2;
+    max-width: 52%;
+    padding: 4px 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-radius: 12px;
+    background: rgba(253, 250, 245, .62);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    font-family: 'Noto Serif SC', serif;
+    font-size: 15px;
+    letter-spacing: 2px;
+    color: #503a2c;
+}
+
+.mm-cover-av {
+    position: absolute;
+    right: 20px;
+    bottom: -26px;
+    z-index: 2;
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 3px solid var(--primary-bg);
+    background: #f4ece6;
+    box-shadow: 0 6px 18px rgba(90, 70, 58, .24);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #c3ada0;
+    font-size: 21px;
+}
+
+.mm-cover-av img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* 标题做成一条磨砂浮条，压在封面顶上 */
+.mm-panel .mm-header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 3;
+    padding: 14px 16px 12px;
+    border-bottom: none;
+    border-radius: 22px 22px 0 0;
+    background: rgba(253, 250, 245, .82);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 1px 0 rgba(190, 170, 140, .18);
+}
+
+html[data-theme="dark"] .mm-panel .mm-header {
+    background: rgba(30, 28, 26, .82);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .06);
+}
+
+.mm-panel .mm-title {
+    color: var(--text-primary);
+    font-size: 15px;
+    letter-spacing: 4px;
+    text-shadow: none;
+}
+
+.mm-panel .mm-close {
+    border-color: rgba(190, 170, 140, .32);
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, .7);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+
+html[data-theme="dark"] .mm-panel .mm-close {
+    border-color: rgba(255, 255, 255, .12);
+    background: rgba(255, 255, 255, .08);
+}
+
+/* 发布区：让开压下来的头像 */
+.mm-compose {
+    padding: 38px 16px 12px;
+    border-bottom: none;
+}
+
+html[data-theme="dark"] .mm-cover-name {
+    background: rgba(30, 28, 26, .55);
+    color: rgba(255, 255, 255, .9);
+}
+
+.mm-input {
+    border-radius: 15px;
+    border: 1px solid rgba(0, 0, 0, .05);
+    background: var(--secondary-bg);
+}
+
+/* 动态：一张一张的卡片 */
+.mm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 14px 34px;
+}
+
+.mm-item {
+    padding: 13px 14px 12px;
+    border: 1px solid rgba(0, 0, 0, .045);
+    border-bottom: 1px solid rgba(0, 0, 0, .045);
+    border-radius: 18px;
+    background: var(--secondary-bg);
+    box-shadow: 0 3px 14px rgba(120, 96, 82, .05);
+}
+
+.mm-item-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+}
+
+.mm-item-text {
+    margin: 8px 0 0 47px;
+    font-size: 13.5px;
+    line-height: 1.8;
+}
+
+.mm-item-imgs {
+    margin: 9px 0 0 47px;
+    gap: 6px;
+}
+
+.mm-item-imgs img {
+    border: none;
+    border-radius: 10px;
+}
+
+.mm-comments {
+    margin-top: 9px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, .028);
+}
+
+html[data-theme="dark"] .mm-item {
+    background: rgba(255, 255, 255, .05);
+    border-color: rgba(255, 255, 255, .06);
+    box-shadow: none;
+}
+
+html[data-theme="dark"] .mm-comments {
+    background: rgba(255, 255, 255, .05);
+}
+
+html[data-theme="dark"] .mm-cover-av {
+    background: rgba(255, 255, 255, .1);
+    color: rgba(255, 255, 255, .45);
+}
+
+html[data-theme="dark"] .mm-cover-img {
+    background-image: linear-gradient(140deg, #4a3c34 0%, #3d322c 46%, #332a25 100%);
+}
+/* ============================================================
+   朋友圈 · Instagram 版式：头像圆、名字一行、图片通栏
+   ============================================================ */
+.mm-cover-av {
+    border-radius: 50%;
+    border-width: 3px;
+}
+
+.mm-list {
+    display: block;
+    gap: 0;
+    padding: 0 0 28px;
+}
+
+.mm-item {
+    padding: 12px 0 14px;
+    margin: 0;
+    border: 0;
+    border-bottom: 1px solid rgba(0, 0, 0, .07);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.mm-item-head {
+    padding: 0 14px;
+    gap: 10px;
+}
+
+.mm-item-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 0;
+    background: rgba(0, 0, 0, .05);
+}
+
+.mm-item-name {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .3px;
+}
+
+.mm-item-time {
+    margin-top: 1px;
+    font-size: 10.5px;
+    letter-spacing: .2px;
+    opacity: .62;
+}
+
+.mm-item-del {
+    padding: 4px;
+}
+
+.mm-item-text {
+    margin: 7px 14px 0;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1.72;
+}
+
+/* 图片通栏：一条边都不留 */
+.mm-item-imgs {
+    margin: 10px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 3px;
+    grid-auto-rows: auto;
+}
+
+.mm-item-imgs img {
+    width: 100%;
+    height: auto;
+    align-self: start;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border: 0;
+    border-radius: 0;
+    display: block;
+}
+
+.mm-item-imgs:has(img:only-child) {
+    grid-template-columns: 1fr;
+}
+
+.mm-item-imgs:has(img:only-child) img {
+    aspect-ratio: 1;
+}
+
+.mm-item-imgs:has(img:nth-child(2):last-child) {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.mm-item-imgs:has(img:nth-child(2):last-child) img {
+    aspect-ratio: 1;
+}
+
+.mm-comments {
+    margin: 9px 14px 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, .03);
+}
+
+html[data-theme="dark"] .mm-item {
+    background: transparent;
+    border-bottom-color: rgba(255, 255, 255, .09);
+}
+
+html[data-theme="dark"] .mm-comments {
+    background: rgba(255, 255, 255, .06);
+}
+
+html[data-theme="dark"] .mm-item-avatar {
+    background: rgba(255, 255, 255, .08);
+}
+/* 动态正文用实色，别跟着偏淡的主题变量走 */
+.mm-item,
+.mm-item .mm-item-name,
+.mm-item .mm-item-text {
+    color: #3b2f27;
+}
+
+.mm-item .mm-item-time {
+    color: #8a7d72;
+    opacity: 1;
+}
+
+.mm-item .mm-comment b,
+.mm-item .mm-comment span,
+.mm-item .mm-c-text {
+    color: #4a3b31;
+}
+
+html[data-theme="dark"] .mm-item,
+html[data-theme="dark"] .mm-item .mm-item-name,
+html[data-theme="dark"] .mm-item .mm-item-text,
+html[data-theme="dark"] .mm-item .mm-comment b,
+html[data-theme="dark"] .mm-item .mm-comment span,
+html[data-theme="dark"] .mm-item .mm-c-text {
+    color: rgba(255, 255, 255, .92);
+}
+
+html[data-theme="dark"] .mm-item .mm-item-time {
+    color: rgba(255, 255, 255, .48);
+}
+/* ============================================================
+   朋友圈 · 黑白极简：左头像、名字在头像下
+   ============================================================ */
+#moments-sheet .mm-panel {
+    background: #fff;
+    border-radius: 20px 20px 0 0;
+    color: #111;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-panel {
+    background: #0b0b0b;
+    color: #f2f2f2;
+}
+
+/* 顶部标题条：白底 + 一条细线，不再磨砂压封面 */
+#moments-sheet .mm-panel .mm-header {
+    padding: 14px 16px 12px;
+    background: #fff;
+    border-bottom: 1px solid #ececec;
+    border-radius: 20px 20px 0 0;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-panel .mm-header {
+    background: #0b0b0b;
+    border-bottom-color: #1e1e1e;
+}
+
+#moments-sheet .mm-panel .mm-title {
+    color: #111;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 3px;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-panel .mm-title {
+    color: #f2f2f2;
+}
+
+#moments-sheet .mm-panel .mm-close {
+    background: #f4f4f4;
+    border: 0;
+    color: #111;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-panel .mm-close {
+    background: #1c1c1c;
+    color: #f2f2f2;
+}
+
+/* 封面：让开标题条，白灰底 */
+#moments-sheet .mm-cover {
+    margin-top: 49px;
+    height: 148px;
+    background: #ededed;
+}
+
+#moments-sheet .mm-cover-img {
+    background-image: linear-gradient(150deg, #f6f6f6 0%, #e6e6e6 52%, #d4d4d4 100%);
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover {
+    background: #161616;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover-img {
+    background-image: linear-gradient(150deg, #202020 0%, #151515 55%, #0d0d0d 100%);
+}
+
+#moments-sheet .mm-cover-fade {
+    background: linear-gradient(to bottom, rgba(0, 0, 0, .05) 0%, rgba(0, 0, 0, 0) 45%);
+}
+
+/* 头像靠左，名字压在头像下面 */
+#moments-sheet .mm-cover-me {
+    position: absolute;
+    left: 16px;
+    bottom: -66px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 7px;
+    width: auto;
+}
+
+#moments-sheet .mm-cover-av {
+    position: static;
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    background: #ececec;
+    color: #a0a0a0;
+    font-size: 26px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .12);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover-av {
+    border-color: #0b0b0b;
+    background: #1a1a1a;
+    color: #6e6e6e;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+}
+
+#moments-sheet .mm-cover-name {
+    position: static;
+    right: auto;
+    bottom: auto;
+    max-width: none;
+    padding: 0 0 0 4px;
+    overflow: visible;
+    border-radius: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .6px;
+    color: #111;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover-name {
+    color: #f2f2f2;
+    background: none;
+}
+
+/* 发布区 */
+#moments-sheet .mm-compose {
+    padding: 74px 16px 12px;
+}
+
+#moments-sheet .mm-input {
+    background: #fff;
+    border: 1px solid #e8e8e8;
+    border-radius: 12px;
+    color: #111;
+}
+
+#moments-sheet .mm-input::placeholder {
+    color: #b4b4b4;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-input {
+    background: #141414;
+    border-color: #232323;
+    color: #f2f2f2;
+}
+
+#moments-sheet .mm-icon-btn {
+    background: #f4f4f4;
+    border: 0;
+    border-radius: 10px;
+    color: #222;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-icon-btn {
+    background: #1c1c1c;
+    color: #e8e8e8;
+}
+
+#moments-sheet .mm-send-btn {
+    background: #111;
+    border: 0;
+    border-radius: 10px;
+    color: #fff;
+    letter-spacing: 2px;
+}
+
+#moments-sheet .mm-send-btn:disabled {
+    background: #ececec;
+    color: #a8a8a8;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-send-btn {
+    background: #f2f2f2;
+    color: #0b0b0b;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-send-btn:disabled {
+    background: #1d1d1d;
+    color: #666;
+}
+
+#moments-sheet .mm-id-btn {
+    background: #f6f6f6;
+    border: 1px solid #e6e6e6;
+    color: #444;
+}
+
+#moments-sheet .mm-id-btn.active {
+    background: #111;
+    border-color: #111;
+    color: #fff;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-id-btn {
+    background: #161616;
+    border-color: #242424;
+    color: #d0d0d0;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-id-btn.active {
+    background: #f2f2f2;
+    border-color: #f2f2f2;
+    color: #0b0b0b;
+}
+
+/* 列表与动态 */
+#moments-sheet .mm-item {
+    border-bottom: 1px solid #ededed;
+    color: #111;
+}
+
+#moments-sheet .mm-item .mm-item-name,
+#moments-sheet .mm-item .mm-item-text {
+    color: #111;
+}
+
+#moments-sheet .mm-item .mm-item-time {
+    color: #9b9b9b;
+}
+
+#moments-sheet .mm-item-avatar {
+    background: #ededed;
+}
+
+#moments-sheet .mm-comments {
+    background: #f7f7f7;
+    border-radius: 10px;
+}
+
+#moments-sheet .mm-comments .mm-comment,
+#moments-sheet .mm-comments .mm-comment b,
+#moments-sheet .mm-comments .mm-c-text {
+    color: #333;
+}
+
+#moments-sheet .mm-empty {
+    color: #b0b0b0;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-item {
+    border-bottom-color: #1e1e1e;
+    color: #f2f2f2;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-item .mm-item-name,
+html[data-theme="dark"] #moments-sheet .mm-item .mm-item-text {
+    color: #f2f2f2;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-item .mm-item-time {
+    color: #7a7a7a;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-item-avatar {
+    background: #1c1c1c;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-comments {
+    background: #161616;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-comments .mm-comment,
+html[data-theme="dark"] #moments-sheet .mm-comments .mm-comment b,
+html[data-theme="dark"] #moments-sheet .mm-comments .mm-c-text {
+    color: #d6d6d6;
+}
+/* 没有头像图时，占位也走灰，不留彩色 */
+#moments-sheet .mm-cover-av:not(:has(img)) {
+    background: #ececec !important;
+    color: #a8a8a8 !important;
+}
+
+#moments-sheet .mm-item-avatar:not(:has(img)) {
+    background: #ededed !important;
+    color: #a0a0a0 !important;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover-av:not(:has(img)) {
+    background: #1a1a1a !important;
+    color: #6e6e6e !important;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-item-avatar:not(:has(img)) {
+    background: #1c1c1c !important;
+    color: #7a7a7a !important;
+}
+/* 没有头像图时的文字占位，也一律灰阶 */
+#moments-sheet .mm-av-letter {
+    background: #ececec !important;
+    color: #8f8f8f !important;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-av-letter {
+    background: #1c1c1c !important;
+    color: #8a8a8a !important;
+}
+/* 面板铺满：黑白不留缝 */
+#moments-sheet .mm-panel {
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+#moments-sheet .mm-panel .mm-header {
+    border-radius: 0;
+}
+
+#moments-sheet .mm-list {
+    background: #fff;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-list {
+    background: #0b0b0b;
+}
+/* 整层白底，避免底部露出主页面 */
+#moments-sheet {
+    background: #fff;
+    align-items: stretch;
+}
+
+html[data-theme="dark"] #moments-sheet {
+    background: #0b0b0b;
+}
+
+#moments-sheet .mm-panel {
+    background: transparent;
+    height: 100%;
+    min-height: 100%;
+    box-shadow: none;
+}
+/* ============================================================
+   他的手机 · 整体黑白
+   ============================================================ */
+.hp-mask {
+    --accent-color-rgb: 20, 20, 20;
+    background: rgba(10, 10, 10, .66);
+}
+
+.hp-mask .hp-phone {
+    background: #fff;
+    box-shadow:
+        0 30px 60px -22px rgba(0, 0, 0, .7),
+        0 0 0 1px rgba(0, 0, 0, .16),
+        inset 0 0 0 1px rgba(0, 0, 0, .3);
+}
+
+.hp-mask .hp-statusbar { background: #111; color: #eee; }
+.hp-mask .hp-x { background: rgba(255, 255, 255, .18); color: #fff; }
+
+/* 锁屏：黑 */
+.hp-mask .hp-lock {
+    background: linear-gradient(168deg, #1c1c1c 0%, #0a0a0a 58%, #131313 100%);
+    color: #f2f2f2;
+}
+.hp-mask .hp-lock-date { color: rgba(255, 255, 255, .6); }
+.hp-mask .hp-lock-name { color: rgba(255, 255, 255, .74); }
+.hp-mask .hp-ava.is-big {
+    background: rgba(255, 255, 255, .14);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2);
+    color: #fff;
+}
+.hp-mask .hp-dot { border-color: rgba(255, 255, 255, .45); }
+.hp-mask .hp-dot.on { background: #fff; border-color: transparent; }
+.hp-mask .hp-lock-msg.is-bad,
+.hp-mask .hp-lock-msg.is-ok { color: rgba(255, 255, 255, .84); }
+.hp-mask .hp-key { background: rgba(255, 255, 255, .09); color: #f5f5f5; }
+.hp-mask .hp-key:active { background: rgba(255, 255, 255, .2); }
+.hp-mask .hp-ask-reply { background: rgba(255, 255, 255, .1); color: #eee; }
+.hp-mask .hp-lock-acts button { color: rgba(255, 255, 255, .58); text-decoration-color: rgba(255, 255, 255, .24); }
+.hp-mask .hp-lock-acts button:active { color: #fff; }
+.hp-mask .hp-reset-tip { color: rgba(255, 255, 255, .58); }
+.hp-mask .hp-reset-btns button { border-color: rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .08); color: #eee; }
+.hp-mask .hp-reset-btns button.is-main { background: #fff; border-color: #fff; color: #111; }
+
+/* 主屏：白 */
+.hp-mask .hp-home {
+    background: linear-gradient(170deg, #fff 0%, #f2f2f2 100%);
+    color: #111;
+}
+.hp-mask .hp-home-note,
+.hp-mask .hp-home-foot { color: #8f8f8f; }
+.hp-mask .hp-app-ico,
+.hp-mask .hp-app-ico.is-chat,
+.hp-mask .hp-app-ico.is-treasure,
+.hp-mask .hp-app-ico.is-note,
+.hp-mask .hp-app-ico.is-album,
+.hp-mask .hp-app-ico.is-fish,
+.hp-mask .hp-app-ico.is-prob {
+    background: #141414;
+    color: #fff;
+    box-shadow: 0 8px 16px -10px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+.hp-mask .hp-app-label { color: #3a3a3a; }
+.hp-mask .hp-badge { background: #111; color: #fff; box-shadow: 0 0 0 2px #fff; }
+
+/* 聊天 */
+.hp-mask .hp-chat { background: #fff; }
+.hp-mask .hp-chat-head,
+.hp-mask .hp-drawer { background: #fff; border-color: #ededed; }
+.hp-mask .hp-chat-title b { color: #111; }
+.hp-mask .hp-chat-title span,
+.hp-mask .hp-drawer-head,
+.hp-mask .hp-pager-info { color: #8f8f8f; }
+.hp-mask .hp-drawer-head em { color: #b5b5b5; }
+.hp-mask .hp-back,
+.hp-mask .hp-close,
+.hp-mask .hp-note-add,
+.hp-mask .hp-note-del { background: #f2f2f2; color: #333; }
+.hp-mask .hp-ava { background: #ededed; color: #666; }
+.hp-mask .hp-ava.is-ta { background: #e2e2e2; }
+.hp-mask .hp-row.is-me .hp-bubble { background: #f5f5f5; color: #111; border-color: #e8e8e8; box-shadow: none; }
+.hp-mask .hp-row.is-ta .hp-bubble { background: #111; color: #fff; box-shadow: none; }
+.hp-mask .hp-time-div { color: #a4a4a4; }
+.hp-mask .hp-row.is-ta .hp-mood { color: rgba(255, 255, 255, .62); }
+.hp-mask .hp-row.is-me .hp-mood { color: #8f8f8f; }
+.hp-mask .hp-empty,
+.hp-mask .hp-cards-empty { color: #a4a4a4; }
+.hp-mask .hp-fail { border-color: #c4c4c4; background: #f2f2f2; color: #555; }
+.hp-mask .hp-fail-tag { color: #666; }
+.hp-mask .hp-row.is-failed .hp-bubble { background: #fafafa; border-color: #c9c9c9; color: #777; }
+.hp-mask .hp-card { background: #fff; border-color: #e4e4e4; color: #222; }
+.hp-mask .hp-pager-btns button { background: #fff; border-color: #e2e2e2; color: #333; }
+.hp-mask .hp-pager-info b { color: #111; }
+
+/* 备忘录 */
+.hp-mask .hp-notes,
+.hp-mask .hp-note { background: #fff; }
+.hp-mask .hp-note-row { background: #fff; border-color: #ececec; color: #111; box-shadow: none; }
+.hp-mask .hp-note-row-top b { color: #111; }
+.hp-mask .hp-note-row-top em,
+.hp-mask .hp-note-row-snip { color: #8f8f8f; }
+.hp-mask .hp-note-view { color: #222; }
+.hp-mask .hp-note-editor { background: #fff; }
+.hp-mask .hp-note-editor-head { color: #8f8f8f; }
+.hp-mask .hp-note-input,
+.hp-mask .hp-note-textarea { background: #fff; border-color: #e4e4e4; color: #111; }
+.hp-mask .hp-note-editor-btns button { background: #fff; border-color: #e2e2e2; color: #333; }
+.hp-mask .hp-note-editor-btns button.is-main { background: #111; border-color: #111; color: #fff; }
+
+/* 相册 */
+.hp-mask .hp-album { background: #fff; }
+.hp-mask .hp-album-cell { background: #ededed; box-shadow: none; }
+.hp-mask .hp-album-cell.is-picked::after { box-shadow: inset 0 0 0 2px #111; }
+.hp-mask .hp-album-cell.is-picked .hp-album-check { background: #111; border-color: #fff; }
+.hp-mask .hp-album-cell.is-broken::after { color: #a4a4a4; }
+.hp-mask .hp-album-ops button,
+.hp-mask .hp-album-cbtns button { background: #fff; border-color: #e2e2e2; color: #333; }
+.hp-mask .hp-album-ops button.is-danger,
+.hp-mask .hp-album-cbtns button.is-danger { background: #111; border-color: #111; color: #fff; }
+.hp-mask .hp-album-confirm { background: #fff; border-color: #e6e6e6; box-shadow: 0 16px 36px -18px rgba(0, 0, 0, .4); }
+.hp-mask .hp-album-tip { color: #111; }
+.hp-mask .hp-album-select.is-on { background: #111; color: #fff; }
+.hp-mask .hp-photo { background: #0a0a0a; }
+.hp-mask .hp-photo-pick { background: #fff; }
+.hp-mask .hp-pick-bar { color: #8f8f8f; }
+.hp-mask .hp-pick-bar button { background: #f2f2f2; color: #333; }
+
+/* 摸鱼 / 概率 */
+.hp-mask .hp-fish-row,
+.hp-mask .hp-prob-row { background: #fafafa; border-color: #ececec; }
+.hp-mask .hp-fish-time,
+.hp-mask .hp-fish-day,
+.hp-mask .hp-prob-desc,
+.hp-mask .hp-prob-foot { color: #a0a0a0; }
+.hp-mask .hp-fish-text,
+.hp-mask .hp-prob-name { color: #111; }
+.hp-mask .hp-fish-who { background: #ededed; color: #444; }
+.hp-mask .hp-fish-foot button,
+.hp-mask .hp-prob-ctl button,
+.hp-mask .hp-prob-chip { background: #fff; border-color: #e4e4e4; color: #333; }
+.hp-mask .hp-fish-foot button.is-main,
+.hp-mask .hp-prob-chip.is-on { background: #111; border-color: #111; color: #fff; }
+.hp-mask .hp-prob-gname { background: #fff; color: #8f8f8f; box-shadow: none; }
+.hp-mask .hp-prob-val { color: #333; }
+.hp-mask .hp-prob-val.is-custom { color: #111; }
+.hp-mask .hp-fish-switch.is-on i { color: #333; }

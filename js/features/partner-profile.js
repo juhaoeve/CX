@@ -31,14 +31,15 @@
     const PFX = () => (window.APP_PREFIX || 'CHAT_APP_V3_');
 
     function sidNow() {
-        try { return SESSION_ID || ''; } catch (e) { return ''; }
+        /* 主页显示谁，档案就是谁的 */
+        try { return (window.cxViewSid ? window.cxViewSid() : (SESSION_ID || '')); } catch (e) { return ''; }
     }
 
     function storeKey() {
         return PFX() + sidNow() + '_partnerProfile';
     }
 
-    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('梦角') : (typeof settings !== 'undefined' && settings.partnerName || '梦角')); }
+    function partnerName() { return (window.cxViewName ? window.cxViewName('梦角') : (typeof settings !== 'undefined' && settings.partnerName || '梦角')); }
 
     function load() {
         let raw = {};
@@ -347,10 +348,7 @@
             <div class="pf-card">
                 <div class="pf-head">
                     <div><b>他的档案</b><span>写着他的一页纸</span></div>
-                    <div class="cx-head-act">
-                        <button class="cx-dots-btn" data-owner-dots="1" title="换一个梦角"><i class="fas fa-ellipsis"></i></button>
-                        <button class="pf-x" id="pf-x"><i class="fas fa-xmark"></i></button>
-                    </div>
+                    <button class="pf-x" id="pf-x"><i class="fas fa-xmark"></i></button>
                 </div>
                 <div id="pf-body"></div>
                 <input type="file" accept="image/*" id="pf-file" style="display:none">

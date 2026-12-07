@@ -68,6 +68,7 @@
             Promise.all([pTa, pMe]).then(v => {
                 avatarCache.ta = v[0] || '';
                 avatarCache.me = v[1] || '';
+                paintCover();
                 renderList();
             }).catch(() => { });
         } catch (e) { }
@@ -203,6 +204,14 @@
         sheet.className = 'mm-hidden';
         sheet.innerHTML = `
             <div class="mm-panel">
+                <div class="mm-cover">
+                    <div class="mm-cover-img" id="mm-cover-img"></div>
+                    <div class="mm-cover-fade"></div>
+                    <div class="mm-cover-me">
+                        <div class="mm-cover-name" id="mm-cover-name">我</div>
+                        <div class="mm-cover-av" id="mm-cover-av"><i class="fas fa-user"></i></div>
+                    </div>
+                </div>
                 <div class="mm-header">
                     <div class="mm-title">朋友圈</div>
                     <button class="mm-close" id="mm-close-btn" title="关闭"><i class="fas fa-times"></i></button>
@@ -222,6 +231,43 @@
             </div>`;
         document.body.appendChild(sheet);
         return sheet;
+    }
+
+    /* 顶上那块：主页的封面照，加上自己的头像和名字 */
+    function paintCover() {
+        const nm = document.getElementById('mm-cover-name');
+        if (nm) nm.textContent = myLabel();
+
+        const av = document.getElementById('mm-cover-av');
+        if (av) {
+            const src = avatarOf('me');
+            av.innerHTML = src ? `<img src="${esc(src)}" alt="">` : '<i class="fas fa-user"></i>';
+        }
+
+        const bg = document.getElementById('mm-cover-img');
+        if (!bg || bg.dataset.done) return;
+        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+        const put = (v) => {
+            if (typeof v !== 'string' || !v) return false;
+            if (/^data:image/.test(v)) {
+                bg.style.backgroundImage = `url("${v}")`;
+            } else if (/url\(|linear-gradient|radial-gradient/.test(v)) {
+                bg.style.background = v;
+            } else {
+                return false;
+            }
+            bg.dataset.done = '1';
+            return true;
+        };
+        (async () => {
+            const keys = ['homeHeroBg', 'homeHeroBg_big', 'homeBg', 'homeBg_big'];
+            for (const k of keys) {
+                try {
+                    const v = await localforage.getItem(PFX + 'SHARED_' + k);
+                    if (put(v)) return;
+                } catch (e) { }
+            }
+        })();
     }
 
     function renderList() {
@@ -622,6 +668,7 @@
         /* 先把所有梦角的名字和头像拿回来，列表里才认得出是谁发的 */
         try { if (window.CxShared) await CxShared.peers(); } catch (e) { }
         await load();
+        paintCover();
         renderList();
         loadAvatars();
         renderThumbs();
@@ -651,6 +698,7 @@
         const isOpen = sheet && !sheet.classList.contains('mm-hidden');
         if (isOpen) {
             load().then(() => {
+                paintCover();
                 renderList();
                 renderThumbs();
                 refreshSendState();
@@ -660,7 +708,7 @@
     window.MomentsFeature = {
         open,
         close,
-        refresh: () => { renderList(); },
+        refresh: () => { paintCover(); renderList(); },
         taPost,
         taComment,
         startAi

@@ -30,10 +30,10 @@
     let openId = null;
 
     function storeKey() {
-        try { return getStorageKey('treasure'); } catch (e) { return 'treasure'; }
+        try { return window.cxViewKey('treasure'); } catch (e) { return 'treasure'; }
     }
 
-    function partnerName() { return (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')); }
+    function partnerName() { return (window.cxViewName ? window.cxViewName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')); }
 
     /* 同一样东西只留一份：礼物看名字+价格，照片看原图，信看正文 */
     function itemKey(it) {
