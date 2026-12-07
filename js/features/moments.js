@@ -204,14 +204,16 @@
         sheet.className = 'mm-hidden';
         sheet.innerHTML = `
             <div class="mm-panel">
-                <div class="mm-cover">
+                <div class="mm-cover" id="mm-cover">
                     <div class="mm-cover-img" id="mm-cover-img"></div>
                     <div class="mm-cover-fade"></div>
                     <div class="mm-cover-me">
+                        <div class="mm-cover-sign" id="mm-cover-sign"></div>
                         <div class="mm-cover-name" id="mm-cover-name">我</div>
                         <div class="mm-cover-av" id="mm-cover-av"><i class="fas fa-user"></i></div>
                     </div>
                 </div>
+                <input type="file" id="mm-cover-file" accept="image/*" style="display:none">
                 <div class="mm-header">
                     <div class="mm-title">朋友圈</div>
                     <button class="mm-close" id="mm-close-btn" title="关闭"><i class="fas fa-times"></i></button>
@@ -233,7 +235,43 @@
         return sheet;
     }
 
-    /* 顶上那块：主页的封面照，加上自己的头像和名字 */
+    /* 顶上那块：封面（长按可换）、头像、名字、个性签名 */
+    function coverShareKey() { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_home_moments_cover'; }
+    function signShareKey() { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_home_moments_sign'; }
+
+    function paintSign() {
+        const el = document.getElementById('mm-cover-sign');
+        if (!el) return;
+        let v = '';
+        try { v = localStorage.getItem(signShareKey()) || ''; } catch (e) { }
+        el.textContent = v;
+    }
+
+    async function paintCoverBg() {
+        const bg = document.getElementById('mm-cover-img');
+        if (!bg) return;
+        const put = (v) => {
+            if (typeof v !== 'string' || !v) return false;
+            if (/^data:image/.test(v)) { bg.style.backgroundImage = 'url("' + v + '")'; return true; }
+            if (/url\(|linear-gradient|radial-gradient/.test(v)) { bg.style.background = v; return true; }
+            return false;
+        };
+        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+        /* 1. 自己长按换过的那张 */
+        try {
+            const own = await localforage.getItem(coverShareKey());
+            if (put(own)) return;
+        } catch (e) { }
+        try { const ls = localStorage.getItem(coverShareKey()); if (put(ls)) return; } catch (e) { }
+        /* 2. 没换过就跟主页封面走 */
+        for (const k of ['homeHeroBg', 'homeHeroBg_big', 'homeBg', 'homeBg_big']) {
+            try {
+                const v = await localforage.getItem(PFX + 'SHARED_' + k);
+                if (put(v)) return;
+            } catch (e) { }
+        }
+    }
+
     function paintCover() {
         const nm = document.getElementById('mm-cover-name');
         if (nm) nm.textContent = myLabel();
@@ -244,30 +282,61 @@
             av.innerHTML = src ? `<img src="${esc(src)}" alt="">` : '<i class="fas fa-user"></i>';
         }
 
-        const bg = document.getElementById('mm-cover-img');
-        if (!bg || bg.dataset.done) return;
-        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
-        const put = (v) => {
-            if (typeof v !== 'string' || !v) return false;
-            if (/^data:image/.test(v)) {
-                bg.style.backgroundImage = `url("${v}")`;
-            } else if (/url\(|linear-gradient|radial-gradient/.test(v)) {
-                bg.style.background = v;
-            } else {
-                return false;
+        paintSign();
+        paintCoverBg();
+    }
+
+    /* 长按封面：换一张 */
+    function pickCover() {
+        const inp = document.getElementById('mm-cover-file');
+        if (!inp) return;
+        inp.value = '';
+        inp.onchange = async () => {
+            const f = inp.files && inp.files[0];
+            if (!f) return;
+            try {
+                const b64 = await optimizeImage(f, 1400, 0.82);
+                if (!b64) return;
+                try { await localforage.setItem(coverShareKey(), b64); } catch (e) { }
+                try { localStorage.setItem(coverShareKey(), b64); } catch (e) { }
+                const bg = document.getElementById('mm-cover-img');
+                if (bg) bg.style.backgroundImage = 'url("' + b64 + '")';
+                try { showNotification('封面换好了', 'success', 1600); } catch (e) { }
+            } catch (e) {
+                console.warn('[moments] 换封面失败', e);
             }
-            bg.dataset.done = '1';
-            return true;
         };
-        (async () => {
-            const keys = ['homeHeroBg', 'homeHeroBg_big', 'homeBg', 'homeBg_big'];
-            for (const k of keys) {
-                try {
-                    const v = await localforage.getItem(PFX + 'SHARED_' + k);
-                    if (put(v)) return;
-                } catch (e) { }
+        inp.click();
+    }
+
+    /* 点签名：就地改 */
+    function editSign() {
+        const el = document.getElementById('mm-cover-sign');
+        if (!el || el.querySelector('input')) return;
+        const cur = el.textContent || '';
+        el.innerHTML = '<input id="mm-sign-input" maxlength="40" value="' + esc(cur) + '" placeholder="写一句个性签名">';
+        const inp = document.getElementById('mm-sign-input');
+        if (!inp) { el.textContent = cur; return; }
+        inp.focus();
+        inp.select();
+        let done = false;
+        const finish = (save) => {
+            if (done) return;
+            done = true;
+            if (save) {
+                const v = (inp.value || '').trim().slice(0, 40);
+                try { localStorage.setItem(signShareKey(), v); } catch (e) { }
+                try { if (window.localforage) localforage.setItem(signShareKey(), v); } catch (e) { }
             }
-        })();
+            el.innerHTML = '';
+            paintSign();
+        };
+        inp.addEventListener('blur', () => finish(true));
+        inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+            else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+        inp.addEventListener('pointerdown', (e) => e.stopPropagation());
     }
 
     function renderList() {
@@ -338,6 +407,23 @@
         bound = true;
 
         document.getElementById('mm-close-btn').addEventListener('click', close);
+
+        /* 封面：长按 550ms 换背景，桌面右键也算 */
+        const coverEl = document.getElementById('mm-cover');
+        if (coverEl) {
+            let lp = null;
+            const clearLp = () => { if (lp) { clearTimeout(lp); lp = null; } };
+            coverEl.addEventListener('pointerdown', (e) => {
+                if (e.target.closest('#mm-cover-av') || e.target.closest('#mm-cover-sign')) return;
+                if (e.target.tagName === 'INPUT') return;
+                clearLp();
+                lp = setTimeout(() => { lp = null; pickCover(); }, 550);
+            });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => coverEl.addEventListener(ev, clearLp));
+            coverEl.addEventListener('contextmenu', (e) => { e.preventDefault(); pickCover(); });
+        }
+        const signEl = document.getElementById('mm-cover-sign');
+        if (signEl) signEl.addEventListener('click', editSign);
 
         sheet.addEventListener('click', (e) => {
             if (e.target === sheet) close();

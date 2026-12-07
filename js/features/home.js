@@ -833,15 +833,13 @@
         return (h >= 19 || h < 6) ? 'night' : 'cloud';
     }
 
-    /* 绝对随机：每次打开天气面板都重新掷一次骰子，同一次打开里七天保持一致 */
-    let weatherSeed = Math.floor(Math.random() * 1000000000);
-
+    /* 一天只变一次：按「谁 + 哪天」定死，当天反复打开都一样 */
     function weatherFor(name, when) {
         const now = when ? new Date(when) : new Date();
         const y = now.getFullYear();
         const m = now.getMonth() + 1;
         const d = now.getDate();
-        const seed = weatherHash('sky|' + (name || '') + '|' + weatherSeed + '|' + y + m + d);
+        const seed = weatherHash('sky|' + (name || '') + '|' + y + m + d);
 
         const td = new Date();
         const isToday = td.getFullYear() === y && td.getMonth() + 1 === m && td.getDate() === d;
@@ -1020,7 +1018,6 @@
                 } catch (e) { }
             }
             box.innerHTML = old;
-            weatherSeed = Math.floor(Math.random() * 1000000000);   /* 改完天气，温度跟着重算，别出现下雪还二十度 */
             renderWeather();
         };
         inp.addEventListener('blur', () => finish(true));
@@ -1032,7 +1029,6 @@
 
     function openWeather() {
         injectWeatherStyle();
-        weatherSeed = Math.floor(Math.random() * 1000000000);   /* 每次打开重新随机 */
         if (!weatherMask) {
             weatherMask = document.createElement('div');
             weatherMask.className = 'cxw-mask';

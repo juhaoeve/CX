@@ -10856,3 +10856,52 @@ html[data-theme="dark"] #moments-sheet {
 .hp-mask .hp-prob-val { color: #333; }
 .hp-mask .hp-prob-val.is-custom { color: #111; }
 .hp-mask .hp-fish-switch.is-on i { color: #333; }
+/* ---------- 朋友圈：个性签名 ---------- */
+#moments-sheet .mm-cover-sign {
+    max-width: 62vw;
+    padding-left: 4px;
+    font-size: 12px;
+    line-height: 1.55;
+    letter-spacing: .2px;
+    color: #6d6d6d;
+    white-space: pre-wrap;
+    word-break: break-word;
+    cursor: pointer;
+}
+
+#moments-sheet .mm-cover-sign:empty::before {
+    content: '点一下写个性签名';
+    color: #b3b3b3;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover-sign {
+    color: #9a9a9a;
+}
+
+html[data-theme="dark"] #moments-sheet .mm-cover-sign:empty::before {
+    content: '点一下写个性签名';
+    color: #5c5c5c;
+}
+
+#moments-sheet #mm-sign-input {
+    width: 60vw;
+    max-width: 218px;
+    border: 0;
+    border-bottom: 1px solid currentColor;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: .2px;
+    outline: none;
+    padding: 0 0 2px;
+}
+
+/* 多了一行签名，压边块整体下移，发布区跟着让位 */
+#moments-sheet .mm-cover-me {
+    bottom: -89px;
+}
+
+#moments-sheet .mm-compose {
+    padding-top: 97px;
+}
