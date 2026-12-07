@@ -589,9 +589,9 @@
         if (!area) return false;
         // 按钮统一挂在输入条上层的工具行里
         const host = document.getElementById('input-tools') || area;
-        /* 群聊里不挂查岗 / 睡觉：这两件都要落到具体的某个人身上 */
+        /* 群里也挂上：点的时候先问这次是对谁（utils.js 里统一拦） */
         const isGroup = !!(window.cxIsGroup && window.cxIsGroup());
-        if (!isGroup && !document.getElementById('patrol-btn')) {
+        if (!document.getElementById('patrol-btn')) {
             const b = mkBtn('patrol-btn', 'fa-magnifying-glass', '查岗（定位 / 状态 / 手机）');
             b.addEventListener('click', (e) => { e.preventDefault(); openPatrol(b); });
             host.appendChild(b);
@@ -604,7 +604,7 @@
             });
             host.appendChild(b2);
         }
-        if (!isGroup && !document.getElementById('sleep-btn')) {
+        if (!document.getElementById('sleep-btn')) {
             const b3 = mkBtn('sleep-btn', 'fa-bed', '提醒起床 / 睡觉');
             b3.addEventListener('click', (e) => { e.preventDefault(); openSleep(b3); });
             host.appendChild(b3);
@@ -612,7 +612,6 @@
         // 折叠「更多」面板里的第二层入口
         const grid = document.querySelector('#collapsed-extras-panel .collapsed-extras-inner > div');
         if (grid && !document.getElementById('patrol-btn-extra')) {
-            if (!isGroup) {
             const e1 = document.createElement('button');
             e1.className = 'collapsed-extra-btn';
             e1.id = 'patrol-btn-extra';
@@ -626,7 +625,6 @@
                 openPatrol(e1);
             });
             grid.appendChild(e1);
-            }
 
             const e2 = document.createElement('button');
             e2.className = 'collapsed-extra-btn';
@@ -642,7 +640,6 @@
             });
             grid.appendChild(e2);
 
-            if (!isGroup) {
             const e3 = document.createElement('button');
             e3.className = 'collapsed-extra-btn';
             e3.id = 'sleep-btn-extra';
@@ -656,7 +653,6 @@
                 openSleep(e3);
             });
             grid.appendChild(e3);
-            }
         }
         return true;
     }

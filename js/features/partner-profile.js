@@ -347,7 +347,10 @@
             <div class="pf-card">
                 <div class="pf-head">
                     <div><b>他的档案</b><span>写着他的一页纸</span></div>
-                    <button class="pf-x" id="pf-x"><i class="fas fa-xmark"></i></button>
+                    <div class="cx-head-act">
+                        <button class="cx-dots-btn" data-owner-dots="1" title="换一个梦角"><i class="fas fa-ellipsis"></i></button>
+                        <button class="pf-x" id="pf-x"><i class="fas fa-xmark"></i></button>
+                    </div>
                 </div>
                 <div id="pf-body"></div>
                 <input type="file" accept="image/*" id="pf-file" style="display:none">

@@ -36,7 +36,8 @@
         { key: 'typewriter', icon: 'fa-keyboard', label: '打字机', action: () => openTypewriter() },
         { key: 'fish', icon: 'fa-mug-hot', label: '摸鱼', action: () => personGate('fish', () => openHisApp('fish')) },
         { key: 'prob', icon: 'fa-sliders', label: '概率', action: () => personGate('prob', () => openHisApp('prob')) },
-        { key: 'timegap', icon: 'fa-clock', label: '时差', action: () => openTimeGap() }
+        { key: 'timegap', icon: 'fa-clock', label: '时差', action: () => openTimeGap() },
+        { key: 'weather', icon: 'fa-cloud-sun', label: '他的天气', action: () => personGate('weather', () => openWeather()) }
     ];
 
     /* 群里没有「他」：先选一个人，农场 / 他的手机 / 档案都算在这个人身上 */
@@ -88,13 +89,21 @@
             + (!owner ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
             + '</button>'];
 
-        members.forEach(function (m) {
-            rows.push('<button data-own="1" data-sid="' + esc(m.sid) + '" data-name="' + esc(m.name) + '" data-avatar="' + esc(m.avatar || '') + '" class="hs-sw-row' + (m.sid === ownerSid ? ' is-on' : '') + '">'
-                + (m.avatar ? '<img class="hs-sw-av" src="' + esc(m.avatar) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas fa-user"></i></span>')
+        for (const m of members) {
+            let av = m.avatar || '';
+            if (!av) {
+                /* 成员自己的会话里存着头像，补一次 */
+                try {
+                    const stm = await localforage.getItem(PFX + m.sid + '_chatSettings');
+                    av = (stm && stm.partnerAvatar) || '';
+                } catch (e) { }
+            }
+            rows.push('<button data-own="1" data-sid="' + esc(m.sid) + '" data-name="' + esc(m.name) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (m.sid === ownerSid ? ' is-on' : '') + '">'
+                + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas fa-user"></i></span>')
                 + '<b>' + esc(m.name) + '</b>'
                 + (m.sid === ownerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
                 + '</button>');
-        });
+        }
 
         for (const s of list) {
             if (!s || !s.id) continue;
@@ -749,6 +758,204 @@
         }
     }
 
+    /* ---------------- 他的天气 ---------------- */
+    const WEATHER_STYLE_ID = 'cx-weather-style';
+    let weatherMask = null;
+
+    /* 没有手动改过时，按「谁 + 哪天」挑一个，同一天固定不变 */
+    const SKY_POOL = [
+        '晴空万里', '多云转晴', '阴天有云', '细雨蒙蒙', '清风徐徐', '雨后初晴',
+        '晴间多云', '雾气朦胧', '阳光明媚', '小雪纷飞', '微风拂面', '飘着薄云'
+    ];
+
+    const SKY_STYLE = {
+        sun: { icon: 'fa-sun', bg: 'linear-gradient(160deg,#fff7ea 0%,#ffe2c2 56%,#f8c9a2 100%)', fg: '#6a4a2e', sub: 'rgba(106,74,46,.58)' },
+        cloud: { icon: 'fa-cloud-sun', bg: 'linear-gradient(160deg,#f8fafc 0%,#e7edf3 56%,#d4dde6 100%)', fg: '#3c4956', sub: 'rgba(60,73,86,.56)' },
+        rain: { icon: 'fa-cloud-showers-heavy', bg: 'linear-gradient(160deg,#eff5fa 0%,#d8e5f0 56%,#bccddd 100%)', fg: '#31465b', sub: 'rgba(49,70,91,.56)' },
+        snow: { icon: 'fa-snowflake', bg: 'linear-gradient(160deg,#fcfdff 0%,#ecf3fb 56%,#d7e7f4 100%)', fg: '#3a5367', sub: 'rgba(58,83,103,.56)' },
+        night: { icon: 'fa-moon', bg: 'linear-gradient(160deg,#f0f2fa 0%,#e0e5f4 56%,#cbd4e9 100%)', fg: '#39405e', sub: 'rgba(57,64,94,.56)' },
+        fog: { icon: 'fa-smog', bg: 'linear-gradient(160deg,#fafaf8 0%,#ecedea 56%,#dcdcd7 100%)', fg: '#4a4a45', sub: 'rgba(74,74,69,.56)' },
+        wind: { icon: 'fa-wind', bg: 'linear-gradient(160deg,#f3fbf7 0%,#e2f1e9 56%,#cbe5d9 100%)', fg: '#33544a', sub: 'rgba(51,84,74,.56)' }
+    };
+
+    function weatherHash(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return Math.abs(h);
+    }
+
+    function weatherKind(text) {
+        if (/雪|霜|冰/.test(text)) return 'snow';
+        if (/雨|雷|滂沱/.test(text)) return 'rain';
+        if (/星|月|夜色/.test(text)) return 'night';
+        if (/雾|霾/.test(text)) return 'fog';
+        if (/风/.test(text)) return 'wind';
+        if (/云|阴/.test(text)) return 'cloud';
+        if (/晴|霞|夕|阳/.test(text)) return 'sun';
+        const h = new Date().getHours();
+        return (h >= 19 || h < 6) ? 'night' : 'cloud';
+    }
+
+    function weatherFor(name) {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = now.getMonth() + 1;
+        const d = now.getDate();
+        const seed = weatherHash('sky|' + (name || '') + '|' + y + m + d);
+
+        let text = '';
+        try { text = localStorage.getItem('customWeather_' + y + '_' + m + '_' + d) || ''; } catch (e) { }
+        if (!text) text = SKY_POOL[seed % SKY_POOL.length];
+
+        /* 先按季节给区间，再按天气词把温度掰回合理范围 */
+        let lo, hi;
+        if (m === 12 || m <= 2) { lo = -5; hi = 9; }
+        else if (m <= 5) { lo = 9; hi = 23; }
+        else if (m <= 8) { lo = 23; hi = 35; }
+        else { lo = 10; hi = 25; }
+
+        if (/雪|霜|冰/.test(text)) { lo = -8; hi = 2; }
+        else if (/雨|雷|滂沱/.test(text)) { lo = Math.max(lo, 4); hi = Math.min(hi, 27); }
+        else if (/寒|凉/.test(text)) { lo = 0; hi = 12; }
+
+        const r = (seed % 997) / 997;
+        const temp = Math.round(lo + (hi - lo) * r);
+        return { text: text, temp: temp, kind: weatherKind(text) };
+    }
+
+    function injectWeatherStyle() {
+        if (document.getElementById(WEATHER_STYLE_ID)) return;
+        const st = document.createElement('style');
+        st.id = WEATHER_STYLE_ID;
+        st.textContent = [
+            '.cxw-mask{position:fixed;inset:0;z-index:99998;display:none;align-items:center;justify-content:center;',
+            'background:rgba(28,22,20,.40);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .2s ease}',
+            '.cxw-mask.on{display:flex;opacity:1}',
+            '.cxw-card{position:relative;width:min(84vw,326px);border-radius:28px;padding:20px 22px 16px;text-align:center;',
+            'color:var(--cxw-fg,#3c4956);box-shadow:0 20px 54px rgba(30,24,22,.26);',
+            'transform:translateY(14px) scale(.96);transition:transform .28s cubic-bezier(.22,.9,.3,1);overflow:hidden}',
+            '.cxw-mask.on .cxw-card{transform:none}',
+            '.cxw-close{position:absolute;top:12px;right:12px;width:30px;height:30px;border:0;border-radius:50%;',
+            'background:rgba(255,255,255,.55);color:inherit;font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer}',
+            '.cxw-close:active{transform:scale(.92)}',
+            '.cxw-top{display:flex;align-items:center;justify-content:space-between;padding-right:28px;',
+            'font-size:11.5px;letter-spacing:.05em;color:var(--cxw-sub,rgba(60,73,86,.56))}',
+            '.cxw-who{font-weight:600;letter-spacing:.07em}',
+            '.cxw-temp{display:flex;align-items:flex-start;justify-content:center;gap:2px;margin:16px 0 4px;',
+            'font-variant-numeric:tabular-nums;line-height:1}',
+            '.cxw-temp b{font-size:84px;font-weight:200;letter-spacing:-3px}',
+            '.cxw-temp i{font-style:normal;font-size:26px;font-weight:300;margin-top:9px;opacity:.72}',
+            '.cxw-sky{display:inline-flex;align-items:center;gap:9px;margin-top:2px;padding:9px 18px;border:0;border-radius:999px;',
+            'background:rgba(255,255,255,.52);color:inherit;font-size:17px;letter-spacing:.05em;cursor:pointer;',
+            'font-family:inherit;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}',
+            '.cxw-sky i{font-size:15px;opacity:.85}',
+            '.cxw-sky:active{transform:scale(.97)}',
+            '.cxw-hint{margin-top:12px;font-size:10px;letter-spacing:.1em;color:var(--cxw-sub,rgba(60,73,86,.5));opacity:.8}',
+            '#cxw-input{width:132px;border:0;border-bottom:1px solid currentColor;background:transparent;color:inherit;',
+            'font-size:17px;text-align:center;outline:none;font-family:inherit;letter-spacing:.05em}'
+        ].join('');
+        document.head.appendChild(st);
+    }
+
+    function weatherOwnerName() {
+        const owner = readHomeOwner();
+        const mem = (window.cxFocusMember && window.cxFocusMember()) || null;
+        return (owner && owner.name) || (mem && mem.name) || settings.partnerName || '梦角';
+    }
+
+    function renderWeather() {
+        if (!weatherMask) return;
+        const name = weatherOwnerName();
+        const w = weatherFor(name);
+        const sk = SKY_STYLE[w.kind] || SKY_STYLE.cloud;
+        const now = new Date();
+        const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
+
+        const card = document.getElementById('cxw-card');
+        if (card) {
+            card.style.background = sk.bg;
+            card.style.setProperty('--cxw-fg', sk.fg);
+            card.style.setProperty('--cxw-sub', sk.sub);
+        }
+        const who = document.getElementById('cxw-who');
+        const date = document.getElementById('cxw-date');
+        const num = document.getElementById('cxw-num');
+        const ic = document.getElementById('cxw-ic');
+        const text = document.getElementById('cxw-text');
+        if (who) who.textContent = name + ' 的世界';
+        if (date) date.textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + wk;
+        if (num) num.textContent = w.temp;
+        if (ic) ic.className = 'fas ' + sk.icon;
+        if (text) text.textContent = w.text;
+    }
+
+    function closeWeather() {
+        if (!weatherMask) return;
+        weatherMask.classList.remove('on');
+        setTimeout(() => { if (weatherMask) weatherMask.style.display = 'none'; }, 200);
+    }
+
+    function editWeather() {
+        const box = document.getElementById('cxw-sky');
+        if (!box || box.querySelector('input')) return;
+        const cur = (document.getElementById('cxw-text') || {}).textContent || '';
+        const old = box.innerHTML;
+        box.innerHTML = '<input id="cxw-input" maxlength="12" value="' + esc(cur) + '">';
+        const inp = document.getElementById('cxw-input');
+        if (!inp) { box.innerHTML = old; return; }
+        inp.focus();
+        inp.select();
+        let done = false;
+        const finish = (save) => {
+            if (done) return;
+            done = true;
+            const v = (inp.value || '').trim();
+            if (save && v) {
+                const now = new Date();
+                try {
+                    localStorage.setItem('customWeather_' + now.getFullYear() + '_' + (now.getMonth() + 1) + '_' + now.getDate(), v);
+                } catch (e) { }
+            }
+            box.innerHTML = old;
+            renderWeather();
+        };
+        inp.addEventListener('blur', () => finish(true));
+        inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+            else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+    }
+
+    function openWeather() {
+        injectWeatherStyle();
+        if (!weatherMask) {
+            weatherMask = document.createElement('div');
+            weatherMask.className = 'cxw-mask';
+            weatherMask.id = 'cxw-mask';
+            weatherMask.innerHTML = [
+                '<div class="cxw-card" id="cxw-card">',
+                '<button class="cxw-close" id="cxw-close" aria-label="关闭"><i class="fas fa-xmark"></i></button>',
+                '<div class="cxw-top"><span class="cxw-who" id="cxw-who"></span><span class="cxw-date" id="cxw-date"></span></div>',
+                '<div class="cxw-temp"><b id="cxw-num">--</b><i>°</i></div>',
+                '<button class="cxw-sky" id="cxw-sky"><i class="fas fa-cloud" id="cxw-ic"></i><span id="cxw-text"></span></button>',
+                '<div class="cxw-hint">点天气可以改</div>',
+                '</div>'
+            ].join('');
+            document.body.appendChild(weatherMask);
+            weatherMask.addEventListener('click', (e) => { if (e.target === weatherMask) closeWeather(); });
+            const cb = weatherMask.querySelector('#cxw-close');
+            if (cb) cb.addEventListener('click', closeWeather);
+            const sky = weatherMask.querySelector('#cxw-sky');
+            if (sky) sky.addEventListener('click', editWeather);
+        }
+        renderWeather();
+        weatherMask.style.display = 'flex';
+        requestAnimationFrame(() => { if (weatherMask) weatherMask.classList.add('on'); });
+    }
+
     /* ---------------- 头像组件的背景 ---------------- */
     const HERO_PRESETS = [
         'linear-gradient(135deg, #fdf4e9 0%, #f7dfca 100%)',
@@ -936,7 +1143,8 @@
         const meAvatar = domAvatar('my-avatar') || settings.myAvatar || '';
         const owner = readHomeOwner();
         const focusMem = (window.cxFocusMember && window.cxFocusMember()) || null;
-        const taAvatar = (owner && owner.avatar) || (focusMem && focusMem.avatar) || domAvatar('partner-avatar') || settings.partnerAvatar || '';
+        /* 主页换成了谁，头像就跟着谁；那个人没有头像就留空位，绝不借用别人的脸 */
+        const taAvatar = owner ? (owner.avatar || '') : ((focusMem && focusMem.avatar) || domAvatar('partner-avatar') || settings.partnerAvatar || '');
 
         const meBox = document.getElementById('hs-avatar-me');
         const taBox = document.getElementById('hs-avatar-ta');

@@ -847,7 +847,183 @@ window.cxGoSession = function (sid) {
     } catch (e) { }
 };
 
-/* 群里点「查岗 / 黄牌 / 睡觉」，先问是对谁 */
+/* ============================================================
+   右上角三个点：列出全站的梦角，点谁就切到谁
+   档案 / 他的手机 / 摸鱼 / 时差 共用这一套
+   ============================================================ */
+(function () {
+    var STYLE_ID = 'cx-owner-dots-style';
+
+    function inject() {
+        if (document.getElementById(STYLE_ID)) return;
+        var st = document.createElement('style');
+        st.id = STYLE_ID;
+        st.textContent = [
+            '.cx-head-act{display:flex;align-items:center;gap:7px;flex:0 0 auto}',
+            '.cx-dots-btn{width:28px;height:28px;flex:0 0 auto;border:0;border-radius:50%;background:rgba(90,70,60,.07);',
+            'color:inherit;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;',
+            'cursor:pointer;opacity:.72;padding:0;transition:opacity .15s,transform .15s}',
+            '.cx-dots-btn:active{transform:scale(.9);opacity:1}',
+            '.cxom-mask{position:fixed;inset:0;z-index:100000;background:rgba(20,16,14,.44);',
+            '-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);',
+            'display:flex;align-items:center;justify-content:center;padding:20px}',
+            '.cxom-card{background:#fbf7f2;border-radius:20px;padding:17px 16px 14px;width:100%;max-width:340px;',
+            'box-shadow:0 24px 70px rgba(0,0,0,.3);max-height:78vh;display:flex;flex-direction:column}',
+            '.cxom-t{font-size:14.5px;font-weight:700;color:#2c2622;margin-bottom:4px}',
+            '.cxom-s{font-size:11.5px;color:#8a8078;line-height:1.6;margin-bottom:12px}',
+            '.cxom-list{display:flex;flex-direction:column;gap:7px;overflow-y:auto;-webkit-overflow-scrolling:touch}',
+            '.cxom-row{display:flex;align-items:center;gap:10px;padding:8px 11px;border:1px solid rgba(0,0,0,.07);',
+            'border-radius:14px;background:#fff;cursor:pointer;width:100%;text-align:left;font-family:inherit}',
+            '.cxom-row:active{transform:scale(.985)}',
+            '.cxom-row.is-on{border-color:rgba(190,140,120,.55);background:#fff6f1}',
+            '.cxom-av{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:0 0 auto}',
+            '.cxom-ph{width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.05);display:flex;',
+            'align-items:center;justify-content:center;flex:0 0 auto;font-size:13px;color:#a99f97}',
+            '.cxom-nm{flex:1;font-size:13px;color:#2c2622;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+            '.cxom-ok{font-size:11px;color:#c08a6e}',
+            '.cxom-cancel{width:100%;margin-top:11px;padding:9px;border:1px solid rgba(0,0,0,.08);border-radius:13px;',
+            'background:transparent;color:#8a8078;font-size:12.5px;cursor:pointer;font-family:inherit}',
+            '.cxom-empty{padding:18px;text-align:center;font-size:12px;color:#8a8078}'
+        ].join('');
+        document.head.appendChild(st);
+    }
+
+    function escO(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    /* 全站所有梦角（群不算人，排除掉） */
+    window.cxOwnerList = async function () {
+        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+        let list = [];
+        try { list = (await localforage.getItem(PFX + 'sessionList')) || []; } catch (e) { list = []; }
+        const out = [];
+        for (const s of list) {
+            if (!s || !s.id) continue;
+            if (s.type === 'group') continue;
+            let st = null;
+            try { st = await localforage.getItem(PFX + s.id + '_chatSettings'); } catch (e) { st = null; }
+            out.push({
+                sid: s.id,
+                name: (st && st.partnerName) || s.name || '未命名',
+                avatar: (st && st.partnerAvatar) || s.avatar || ''
+            });
+        }
+        return out;
+    };
+
+    window.cxOwnerMenu = function (opts) {
+        opts = opts || {};
+        inject();
+        return new Promise(async function (resolve) {
+            let list = [];
+            list = await window.cxOwnerList();
+            const curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+
+            const rows = list.length ? list.map(function (m) {
+                const av = m.avatar
+                    ? '<img class="cxom-av" src="' + escO(m.avatar) + '" alt="">'
+                    : '<span class="cxom-ph"><i class="fas fa-user"></i></span>';
+                const on = m.sid === curSid;
+                return '<button class="cxom-row' + (on ? ' is-on' : '') + '" data-sid="' + escO(m.sid) + '">'
+                    + av + '<span class="cxom-nm">' + escO(m.name) + '</span>'
+                    + (on ? '<span class="cxom-ok">当前</span>' : '<i class="fas fa-chevron-right" style="font-size:10px;opacity:.28"></i>')
+                    + '</button>';
+            }).join('') : '<div class="cxom-empty">还没有别的梦角</div>';
+
+            const ov = document.createElement('div');
+            ov.className = 'cxom-mask';
+            ov.innerHTML = '<div class="cxom-card">'
+                + '<div class="cxom-t">' + escO(opts.title || '切到哪个梦角') + '</div>'
+                + '<div class="cxom-s">' + escO(opts.sub || '点名字就整站换到那个人，回来还是他。') + '</div>'
+                + '<div class="cxom-list">' + rows + '</div>'
+                + '<button class="cxom-cancel">取消</button>'
+                + '</div>';
+            document.body.appendChild(ov);
+
+            function done(v) { try { ov.remove(); } catch (e) { } resolve(v || null); }
+            ov.addEventListener('click', function (e) { if (e.target === ov) done(null); });
+            ov.querySelector('.cxom-cancel').onclick = function () { done(null); };
+            Array.prototype.forEach.call(ov.querySelectorAll('.cxom-row'), function (b) {
+                b.onclick = function () {
+                    const sid = b.getAttribute('data-sid');
+                    done(list.find(function (m) { return m.sid === sid; }) || null);
+                };
+            });
+        });
+    };
+
+    /* 任何页面里带 data-owner-dots 的按钮：点开就是梦角列表 */
+    document.addEventListener('click', function (e) {
+        const t = e.target;
+        if (!t || !t.closest) return;
+        const b = t.closest('[data-owner-dots]');
+        if (!b) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const curSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+        window.cxOwnerMenu().then(function (m) {
+            if (!m || !m.sid) return;
+            if (m.sid === curSid) {
+                if (typeof window.showNotification === 'function') window.showNotification('现在就是「' + m.name + '」', 'info', 1500);
+                return;
+            }
+            try { window.cxGoSession(m.sid); } catch (err) { }
+        });
+    }, true);
+})();
+
+/* 他的手机（含摸鱼 / 概率 / 宝贝各屏）：右上角补一个三个点 */
+(function () {
+    function mkBtn() {
+        var b = document.createElement('button');
+        b.className = 'cx-dots-btn';
+        b.setAttribute('data-owner-dots', '1');
+        b.title = '换一个梦角';
+        b.innerHTML = '<i class="fas fa-ellipsis"></i>';
+        return b;
+    }
+    function fill(root) {
+        if (!root || !root.querySelectorAll) return;
+        Array.prototype.forEach.call(root.querySelectorAll('.hp-chat-head'), function (h) {
+            if (h.querySelector('[data-owner-dots]')) return;
+            var close = h.querySelector('.hp-close');
+            var b = mkBtn();
+            if (close && close.parentNode === h) h.insertBefore(b, close);
+            else h.appendChild(b);
+        });
+        Array.prototype.forEach.call(root.querySelectorAll('.hp-home-top'), function (h) {
+            if (h.querySelector('[data-owner-dots]')) return;
+            var b = mkBtn();
+            b.style.marginLeft = 'auto';
+            b.style.alignSelf = 'center';
+            h.appendChild(b);
+        });
+    }
+    function boot() {
+        fill(document);
+        try {
+            var mo = new MutationObserver(function (muts) {
+                for (var i = 0; i < muts.length; i++) {
+                    var adds = muts[i].addedNodes;
+                    for (var j = 0; j < adds.length; j++) {
+                        var n = adds[j];
+                        if (n.nodeType !== 1) continue;
+                        if (n.classList && (n.classList.contains('hp-chat-head') || n.classList.contains('hp-home-top'))) fill(n.parentNode || n);
+                        else if (n.querySelector && n.querySelector('.hp-chat-head, .hp-home-top')) fill(n);
+                    }
+                }
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+        } catch (e) { }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+})();
+
+/* 群里点「查岗 / 黄牌 / 睡觉」：每一次都先问是对谁 */
 (function () {
     var IDS = ['#patrol-btn', '#yellow-btn', '#sleep-btn'];
     function ready(fn) {
@@ -862,11 +1038,10 @@ window.cxGoSession = function (sid) {
             for (var i = 0; i < IDS.length; i++) { b = t.closest(IDS[i]); if (b) break; }
             if (!b) return;
             if (!(window.cxIsGroup && window.cxIsGroup())) return;
-            if (window.cxFocusSid && window.cxFocusSid()) return;
             if (b.dataset && b.dataset.cxPicked) return;
             e.preventDefault();
             e.stopPropagation();
-            window.cxPickMember('对谁？', '群里得先说清是对谁查岗、给谁黄牌').then(function (m) {
+            window.cxPickMember('这次是对谁？', '群里得先说清是对谁查岗、给谁黄牌、催谁睡觉').then(function (m) {
                 if (!m) return;
                 try { b.dataset.cxPicked = '1'; } catch (err) { }
                 try { b.click(); } catch (err) { }

@@ -130,7 +130,10 @@
                         <b>时差</b>
                         <span>${esc(partnerName())} · 那边几点</span>
                     </div>
-                    <button class="tg-x" id="tg-x"><i class="fas fa-xmark"></i></button>
+                    <div class="cx-head-act">
+                        <button class="cx-dots-btn" data-owner-dots="1" title="换一个梦角"><i class="fas fa-ellipsis"></i></button>
+                        <button class="tg-x" id="tg-x"><i class="fas fa-xmark"></i></button>
+                    </div>
                 </div>
                 <div id="tg-body"></div>
             </div>`;
