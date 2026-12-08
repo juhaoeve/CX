@@ -62,11 +62,54 @@
         } catch (e) { return null; }
     }
 
+    /* 头像存在 <前缀><sid>_partnerAvatar 里，不在 chatSettings 里；
+       当前这个会话还可能只在内存的 settings 里，没落盘 */
+    async function partnerAvatarOf(sid) {
+        if (!sid) return '';
+        try {
+            if (typeof SESSION_ID !== 'undefined' && sid === SESSION_ID
+                && typeof settings !== 'undefined' && settings && settings.partnerAvatar) {
+                return settings.partnerAvatar;
+            }
+        } catch (e) { }
+        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+        try {
+            const av = await localforage.getItem(PFX + sid + '_partnerAvatar');
+            if (av) return av;
+        } catch (e) { }
+        try {
+            const st = await localforage.getItem(PFX + sid + '_chatSettings');
+            return (st && st.partnerAvatar) || '';
+        } catch (e) { return ''; }
+    }
+
+    /* 切完发现手里没头像，就去库里补一次，补到了再画一遍 */
+    let ownerAvatarTrying = '';
+    let ownerAvatarLastTry = 0;
+    function healOwnerAvatar() {
+        const o = readHomeOwner();
+        if (!o || o.avatar || !o.sid) return;
+        if (ownerAvatarTrying === o.sid) return;
+        if (Date.now() - ownerAvatarLastTry < 8000) return;
+        ownerAvatarLastTry = Date.now();
+        ownerAvatarTrying = o.sid;
+        partnerAvatarOf(o.sid).then(av => {
+            ownerAvatarTrying = '';
+            if (!av) return;
+            const cur = readHomeOwner();
+            if (!cur || cur.sid !== o.sid || cur.avatar) return;
+            cur.avatar = av;
+            try { localStorage.setItem('cxHomeOwner', JSON.stringify(cur)); } catch (e) { }
+            try { renderHero(); } catch (e) { }
+        }).catch(() => { ownerAvatarTrying = ''; });
+    }
+
     function setHomeOwner(o) {
         try {
             if (!o || !o.name) localStorage.removeItem('cxHomeOwner');
             else localStorage.setItem('cxHomeOwner', JSON.stringify({ sid: o.sid || '', name: o.name, avatar: o.avatar || '' }));
         } catch (e) { }
+        if (o && o.name && !o.avatar && o.sid) healOwnerAvatar();
         /* 主页上所有跟人有关的东西一起换：名字、照片、工作、档案、手机、宝贝、摸鱼、时差、天气 */
         try { renderHero(); } catch (e) { }
         try { renderGrid(); } catch (e) { }
@@ -107,14 +150,7 @@
         const rows = [];
 
         for (const m of members) {
-            let av = m.avatar || '';
-            if (!av) {
-                /* 成员自己的会话里存着头像，补一次 */
-                try {
-                    const stm = await localforage.getItem(PFX + m.sid + '_chatSettings');
-                    av = (stm && stm.partnerAvatar) || '';
-                } catch (e) { }
-            }
+            const av = (m.avatar || '') || await partnerAvatarOf(m.sid);
             rows.push('<button data-own="1" data-sid="' + esc(m.sid) + '" data-name="' + esc(m.name) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (m.sid === ownerSid ? ' is-on' : '') + '">'
                 + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas fa-user"></i></span>')
                 + '<b>' + esc(m.name) + '</b>'
@@ -128,7 +164,7 @@
             let st = null;
             try { st = await localforage.getItem(PFX + s.id + '_chatSettings'); } catch (e) { st = null; }
             const nm = (st && st.partnerName) || s.name || '未命名';
-            const av = (st && st.partnerAvatar) || '';
+            const av = (s.type === 'group') ? '' : await partnerAvatarOf(s.id);
             rows.push('<button data-own="1" data-sid="' + esc(s.id) + '" data-name="' + esc(nm) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (s.id === ownerSid ? ' is-on' : '') + '">'
                 + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas ' + (s.type === 'group' ? 'fa-users' : 'fa-user') + '"></i></span>')
                 + '<b>' + esc(nm) + '</b>'
@@ -174,6 +210,7 @@
     let iconTarget = null;
     let screen = null;
     let dateModal = null;
+    let nameModal = null;
     let iconModal = null;
     let bgModal = null;
     let bg = '';
@@ -1267,6 +1304,9 @@
 
         const quote = document.getElementById('hs-quote');
         if (quote) quote.textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+
+        /* 换过人但头像还没落到手：补一次，补到就会自己重画 */
+        healOwnerAvatar();
     }
 
     function tickClock() {
@@ -1387,6 +1427,66 @@
 
     function closeDateModal() {
         if (dateModal) dateModal.classList.add('hs-hidden');
+    }
+
+    /* ---------------- 我的名字 ---------------- */
+    function buildNameModal() {
+        if (nameModal) return nameModal;
+        nameModal = document.createElement('div');
+        nameModal.className = 'hs-modal hs-hidden';
+        nameModal.id = 'hs-name-modal';
+        nameModal.innerHTML = `
+            <div class="hs-modal-card">
+                <div class="hs-modal-title">我叫什么</div>
+                <div class="hs-modal-desc">这是主页上「我」这一边的名字，聊天里也跟着一起改。</div>
+                <input type="text" class="hs-date-input" id="hs-name-input" maxlength="16" placeholder="写个名字">
+                <div class="hs-modal-actions">
+                    <button class="hs-btn" id="hs-name-cancel">取消</button>
+                    <button class="hs-btn hs-btn-primary" id="hs-name-save">保存</button>
+                </div>
+            </div>`;
+        document.body.appendChild(nameModal);
+
+        nameModal.addEventListener('click', (e) => { if (e.target === nameModal) closeNameModal(); });
+        document.getElementById('hs-name-cancel').addEventListener('click', closeNameModal);
+        document.getElementById('hs-name-save').addEventListener('click', saveNameModal);
+        document.getElementById('hs-name-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); saveNameModal(); }
+        });
+        return nameModal;
+    }
+
+    function openNameModal() {
+        buildNameModal();
+        const input = document.getElementById('hs-name-input');
+        if (input) {
+            input.value = (typeof settings !== 'undefined' && settings.myName) || '';
+            input.placeholder = (typeof settings !== 'undefined' && settings.myName) || '我';
+        }
+        nameModal.classList.remove('hs-hidden');
+        setTimeout(() => { try { input.focus(); input.select(); } catch (e) { } }, 60);
+    }
+
+    function closeNameModal() {
+        if (nameModal) nameModal.classList.add('hs-hidden');
+    }
+
+    function saveNameModal() {
+        const input = document.getElementById('hs-name-input');
+        const val = input ? input.value.trim() : '';
+        if (!val) {
+            showNotification('名字别空着', 'warning', 1800);
+            return;
+        }
+        try {
+            settings.myName = val;
+            if (typeof throttledSaveData === 'function') throttledSaveData();
+            else if (typeof saveData === 'function') saveData();
+        } catch (e) { console.warn('[home] 保存名字失败', e); }
+        try { if (typeof updateUI === 'function') updateUI(); } catch (e) { }
+        renderHero();
+        closeNameModal();
+        showNotification('名字改好了', 'success', 1600);
     }
 
     /* ---------------- 图标设置 ---------------- */
@@ -1616,7 +1716,7 @@
         if (hero) {
             let heroTimer = null;
             hero.addEventListener('pointerdown', (e) => {
-                if (e.target.closest('#hs-days-btn, .hs-avatar')) return;
+                if (e.target.closest('#hs-days-btn, .hs-avatar, .hs-names')) return;
                 if (heroTimer) clearTimeout(heroTimer);
                 heroTimer = setTimeout(() => {
                     heroTimer = null;
@@ -1643,6 +1743,14 @@
 
         const daysBtn = document.getElementById('hs-days-btn');
         if (daysBtn) daysBtn.addEventListener('click', openDateModal);
+
+        // 名字：点「我」改自己的名字
+        const nameMeEl = document.getElementById('hs-name-me');
+        if (nameMeEl) {
+            nameMeEl.classList.add('hs-name-editable');
+            nameMeEl.title = '点一下改我的名字';
+            nameMeEl.addEventListener('click', openNameModal);
+        }
 
         // 头像：点一下走原来的头像上传弹窗
         const meBox = document.getElementById('hs-avatar-me');
@@ -1694,6 +1802,7 @@
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
                 closeDateModal();
+                closeNameModal();
                 closeIconModal();
                 closeBgModal();
                 closeHeroBgModal();

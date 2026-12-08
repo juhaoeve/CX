@@ -10972,3 +10972,35 @@ html[data-theme="dark"] #moments-sheet #mm-cover-ask button[data-act="cancel"] {
     background: #1e1e1e;
     color: #ddd;
 }
+
+/* 主页「我」的名字：点一下能改，给一条极淡的下划线提示 */
+#hs-name-me.hs-name-editable {
+    cursor: pointer;
+    border-bottom: 1px dashed rgba(0, 0, 0, .28);
+    padding-bottom: 1px;
+}
+
+html[data-theme="dark"] #hs-name-me.hs-name-editable {
+    border-bottom-color: rgba(255, 255, 255, .3);
+}
+
+#hs-name-input {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 13px;
+    border: 1px solid var(--border-color);
+    background: var(--primary-bg);
+    color: var(--text-primary);
+    font-size: 15px;
+    font-family: inherit;
+    letter-spacing: .5px;
+    outline: none;
+}
+
+#hs-name-input:focus {
+    border-color: rgba(var(--accent-color-rgb), 0.5);
+}
+
+html[data-theme="dark"] #hs-name-input {
+    color: #eee;
+}

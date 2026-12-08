@@ -2010,6 +2010,10 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                             break;
                         }
                     }
+                    /* 这句是从字卡库里抽出来的，记一次使用次数（回复库右下角的角标靠它） */
+                    if (replyText && window.CardUse && typeof window.CardUse.add === 'function') {
+                        try { window.CardUse.add(replyText); } catch (_cu) { }
+                    }
                     if (!replyText && i === replyCount - 1) {
                         (function(){try{if(window._typingIndicatorAutoHideTimer){clearTimeout(window._typingIndicatorAutoHideTimer);window._typingIndicatorAutoHideTimer=null;}}catch(e){}var _tiW=document.getElementById('typing-indicator-wrapper');if(_tiW){var _tiInner=_tiW.querySelector('.typing-indicator');if(_tiInner){_tiInner.classList.add('hiding');setTimeout(function(){_tiW.style.display='none';if(_tiInner)_tiInner.classList.remove('hiding');},240);}else{_tiW.style.display='none';}}})();
                         return;

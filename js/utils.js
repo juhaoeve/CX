@@ -786,7 +786,15 @@ window.cxViewName = function (fallback) {
 window.cxViewAvatar = function () {
     const o = window.cxHomeOwnerRaw();
     /* 认准一个人：他没头像就留空位，绝不借当前会话那张脸 */
-    if (o) return o.avatar || '';
+    if (o) {
+        if (o.avatar) return o.avatar;
+        try {
+            const av = (window.CxShared && typeof window.CxShared.avatarOfSid === 'function')
+                ? window.CxShared.avatarOfSid(o.sid) : '';
+            if (av) return av;
+        } catch (e) { }
+        return '';
+    }
     try { return (typeof settings !== 'undefined' && settings.partnerAvatar) || ''; } catch (e) { return ''; }
 };
 /* 跟 getStorageKey 一样，只是把人换成主页视角的那一位 */
